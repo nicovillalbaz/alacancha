@@ -29,7 +29,7 @@ const escapeHtml = (value: string) => value.replaceAll('&','&amp;').replaceAll('
 const escapeXml = escapeHtml;
 const typeFor = (path: string) => path.endsWith('.js') ? 'text/javascript; charset=utf-8' : path.endsWith('.css') ? 'text/css; charset=utf-8' : path.endsWith('.webp') ? 'image/webp' : path.endsWith('.png') ? 'image/png' : path.endsWith('.svg') ? 'image/svg+xml' : path.endsWith('.webmanifest') ? 'application/manifest+json' : 'application/octet-stream';
 const cupPath = (page: Page) => page.tournament_slug ? `/${page.tournament_slug}` : `/${page.public_slug}/${page.tournament_id}`;
-type ManifestEntry = { file: string; imports?: string[] };
+type ManifestEntry = { file: string; imports?: string[]; css?: string[] };
 type BuildManifest = Record<string, ManifestEntry>;
 async function readBuildManifest(dist: string): Promise<BuildManifest> {
   try {
@@ -41,20 +41,28 @@ async function readBuildManifest(dist: string): Promise<BuildManifest> {
 
 function startupAssets(manifest: BuildManifest, publicPage: boolean, tournament: Page | undefined, hasCriticalStyles: boolean) {
   const style = manifest['../../packages/ui/src/styles.css']?.file;
-  const styleLink = style && /^assets\/[a-zA-Z0-9._-]+\.css$/.test(style)
-    ? hasCriticalStyles ? `<link rel="preload" as="style" href="/${style}">` : `<link rel="stylesheet" href="/${style}">`
+  const isStyle = (asset: string) => /^assets\/[a-zA-Z0-9._-]+\.css$/.test(asset);
+  // Match the request mode Vite uses when it attaches stylesheets for imports.
+  const preloadStyle = (asset: string) => `<link rel="preload" as="style" crossorigin href="/${asset}">`;
+  const styleLink = style && isStyle(style)
+    ? hasCriticalStyles ? preloadStyle(style) : `<link rel="stylesheet" crossorigin href="/${style}">`
     : '';
   if (!publicPage) return styleLink;
-  const assets = new Set<string>();
+  const modules = new Set<string>();
+  const styles = new Set<string>();
   function add(key: string) {
     const entry = manifest[key];
-    if (!entry || !/^assets\/[a-zA-Z0-9._-]+\.js$/.test(entry.file) || assets.has(entry.file)) return;
-    assets.add(entry.file);
+    if (!entry || !/^assets\/[a-zA-Z0-9._-]+\.js$/.test(entry.file) || modules.has(entry.file)) return;
+    modules.add(entry.file);
+    for (const asset of entry.css || []) {
+      if (asset !== style && isStyle(asset)) styles.add(asset);
+    }
     for (const dependency of entry.imports || []) add(dependency);
   }
   add('src/public-entry.ts');
   if (tournament) add(tournament.position ? 'src/PublicPositionPortal.vue' : 'src/FanPortal.vue');
-  return styleLink + [...assets].map(asset => `<link rel="modulepreload" crossorigin href="/${asset}">`).join('');
+  const moduleLinks = [...modules].map(asset => `<link rel="modulepreload" crossorigin href="/${asset}">`);
+  return styleLink + moduleLinks.join('') + [...styles].map(preloadStyle).join('');
 }
 function sectionsFor(page: Page): PublicSection[] {
   if (page.position || page.announced_categories?.length || (!page.official && !page.preview)) return ['partidos','fixture','clasificacion','goleadores','valla','equipos'];

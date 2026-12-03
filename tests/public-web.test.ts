@@ -83,9 +83,11 @@ test('alias de torneo abre directo, conserva SEO y entrega partidos publicados a
     await mkdir(join(directory,'.vite'));
     await writeFile(join(directory,'.vite','manifest.json'),JSON.stringify({
       '../../packages/ui/src/styles.css':{file:'assets/styles-ready.css'},
-      'src/public-entry.ts':{file:'assets/public-entry.js'},
-      'src/PublicPositionPortal.vue':{file:'assets/PublicPositionPortal-ready.js'},
-      'src/panel-entry.ts':{file:'assets/panel-entry.js'},
+      'src/public-entry.ts':{file:'assets/public-entry.js',css:['assets/public-entry.css']},
+      'src/PublicPositionPortal.vue':{file:'assets/PublicPositionPortal-ready.js',imports:['src/public-entry.ts'],css:['assets/position.css','assets/public-entry.css']},
+      'src/FanPortal.vue':{file:'assets/FanPortal.js',css:['assets/fan-portal.css']},
+      'src/PublicTeamRoster.vue':{file:'assets/PublicTeamRoster.js',css:['assets/roster.css']},
+      'src/panel-entry.ts':{file:'assets/panel-entry.js',css:['assets/panel-entry.css']},
     }));
     await writeFile(join(directory,'public-opening.css'),'.public-open { color: #10252b; }');
     registerPublicWebRoutes(app,pool,'https://torneos.example',directory);
@@ -97,7 +99,10 @@ test('alias de torneo abre directo, conserva SEO y entrega partidos publicados a
     assert.match(direct.body,/og:image/);
     assert.match(direct.body,/<main id="public-opening"/);
     assert.match(direct.body,/<style id="public-opening-style">\.public-open/);
-    assert.match(direct.body,/<link rel="preload" as="style" href="\/assets\/styles-ready\.css">/);
+    assert.match(direct.body,/<link rel="preload" as="style" crossorigin href="\/assets\/styles-ready\.css">/);
+    assert.match(direct.body,/<link rel="preload" as="style" crossorigin href="\/assets\/position\.css">/);
+    assert.equal(direct.body.match(/\/assets\/public-entry\.css/g)?.length,1);
+    assert.doesNotMatch(direct.body,/\/assets\/(?:fan-portal|roster|panel-entry)\.css/);
     assert.doesNotMatch(direct.body,/<link rel="stylesheet"/);
     assert.match(direct.body,/Local &amp; Club – &lt;Visitante&gt;/);
     assert.match(direct.body,/href="\/fcfs-copacaacupe\?partido=G1"/);
@@ -108,10 +113,10 @@ test('alias de torneo abre directo, conserva SEO y entrega partidos publicados a
     assert.doesNotMatch(direct.body,/panel-entry\.js/);
     const panel=await app.inject('/panel');
     assert.doesNotMatch(panel.body,/public-opening|public-entry\.js/);
-    assert.match(panel.body,/<link rel="stylesheet" href="\/assets\/styles-ready\.css">/);
+    assert.match(panel.body,/<link rel="stylesheet" crossorigin href="\/assets\/styles-ready\.css">/);
     const offlineEntrance=await app.inject('/index.html');
     assert.doesNotMatch(offlineEntrance.body,/id="public-opening(?:-style)?"/);
-    assert.match(offlineEntrance.body,/<link rel="stylesheet" href="\/assets\/styles-ready\.css">/);
+    assert.match(offlineEntrance.body,/<link rel="stylesheet" crossorigin href="\/assets\/styles-ready\.css">/);
     assert.doesNotMatch((await app.inject('/fcfs-copacaacupe?partido=G1')).body,/id="public-opening"/);
     const classification=await app.inject('/fcfs-copacaacupe?vista=clasificacion&origen=mensaje');
     assert.equal(classification.statusCode,200);
@@ -129,6 +134,8 @@ test('alias de torneo abre directo, conserva SEO y entrega partidos publicados a
     assert.equal(scopedRedirect.headers.location,'https://torneos.example/fcfs-copacaacupe?vista=equipos');
     const root=await app.inject('/');assert.match(root.body,/href="\/fcfs-copacaacupe"/);
     assert.match(root.body,/<style id="public-opening-style">/);
+    assert.match(root.body,/href="\/assets\/public-entry\.css"/);
+    assert.doesNotMatch(root.body,/\/assets\/(?:position|fan-portal|roster)\.css/);
     assert.doesNotMatch(root.body,/<link rel="stylesheet"/);
     const sitemap=await app.inject('/sitemap.xml');assert.match(sitemap.body,/fcfs-copacaacupe/);assert.doesNotMatch(sitemap.body,/federacion-larga/);
     assert.match(sitemap.body,/fcfs-copacaacupe\?vista=clasificacion/);
@@ -139,6 +146,8 @@ test('alias de torneo abre directo, conserva SEO y entrega partidos publicados a
     assert.doesNotMatch(onlyTeams.body,/vista=clasificacion/);
     await rm(join(directory,'public-opening.css'));
     const regularStyles=await app.inject('/fcfs-copacaacupe');
-    assert.match(regularStyles.body,/<link rel="stylesheet" href="\/assets\/styles-ready\.css">/);
+    assert.match(regularStyles.body,/<link rel="stylesheet" crossorigin href="\/assets\/styles-ready\.css">/);
+    assert.match(regularStyles.body,/<link rel="preload" as="style" crossorigin href="\/assets\/fan-portal\.css">/);
+    assert.doesNotMatch(regularStyles.body,/\/assets\/(?:position|roster|panel-entry)\.css/);
   }finally{await app.close();await rm(directory,{recursive:true,force:true});}
 });
