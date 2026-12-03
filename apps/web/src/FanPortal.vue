@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,type PublicFixtureDay,type PublicFixtureMatchDetail,type PublicFixtureMatchSummary,type PublicPortalTournament} from './public-reads.ts';
 import './public-tournament.css';
-import type {PublicDisplayTeam,PublicMatchListItem,PublicMatchSection,PublicStandingRow,PublicTeamListItem} from './public-display.ts';
+import {placesQualify,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
 
 const BracketView=defineAsyncComponent(()=>import('./BracketView.vue'));
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
@@ -303,13 +303,21 @@ const selectedMatchView=computed(()=>{
 const scheduledStandingRows=computed<PublicStandingRow[]>(()=>announcedStandings.value.map(item=>({
   key:item.entry_id,team:plannedTeam(item.entry_id),position:null,played:0,difference:0,points:0,
 })));
-const standingTables=computed(()=>(stats.value?.tables||[]).map(table=>{
+function qualificationCutoff(groupNo:number|null){
   const rule=category.value?.rules?.qualification;
-  const cutoff=table.groupNo===null?(rule?.from==='league'?rule.top:announced.value?.qualificationCount ?? 0)
-    : rule?.from==='groups'?rule.perGroup:0;
+  if(groupNo!==null)return rule?.from==='groups'?rule.perGroup:0;
+  if(!rule)return announced.value?.qualificationCount??0;
+  return rule.from==='league'?rule.top:0;
+}
+const standingTables=computed(()=>(stats.value?.tables||[]).map(table=>{
+  const cutoff=qualificationCutoff(table.groupNo);
+  const hasResults=table.rows.some(row=>row.played>0);
+  const tiedCounts=new Map<number,number>();
+  for(const row of table.rows)if(row.unresolved)tiedCounts.set(row.position,(tiedCounts.get(row.position)??0)+1);
   const rows:PublicStandingRow[]=table.rows.map(row=>({
-    key:row.entryId,team:displayTeam(teamMention(row.entryId),row.teamName),position:row.unresolved?null:row.position,
-    qualified:!row.unresolved&&row.position<=cutoff,played:row.played,difference:row.goalDifference,points:row.points,
+    key:row.entryId,team:displayTeam(teamMention(row.entryId),row.teamName),position:hasResults?row.position:null,
+    shared:hasResults&&row.unresolved,qualified:hasResults&&placesQualify(row.position,tiedCounts.get(row.position)??1,position=>position<=cutoff),
+    played:row.played,difference:row.goalDifference,points:row.points,
   }));
   return {...table,rows};
 }));

@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,publicPositionView,type PublicFixtureMatchDetail,type PublicPositionView} from './public-reads.ts';
 import './public-tournament.css';
-import type {PublicDisplayTeam,PublicMatchListItem,PublicMatchSection,PublicStandingRow,PublicTeamListItem} from './public-display.ts';
+import {placesQualify,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
 
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
 const PublicTeamRoster=lazyScreen(()=>import('./PublicTeamRoster.vue'));
@@ -276,11 +276,12 @@ const groupQualifyingSeeds=computed(()=>new Set(allGames.value.filter(game=>game
 function standingRows(table:PositionCompetition['final']|undefined, group?:'A'|'B'):PublicStandingRow[] {
   if(!table)return [];
   const totals=new Map(table.totals.map(row=>[row.teamId,row]));
+  const hasResults=table.totals.some(row=>row.played>0);
   return table.groups.flatMap(rank=>rank.teamIds.map(id=>{
     const stats=totals.get(id);
     return {
-      key:id,team:displayTeam(byEntry.value.get(id)),position:rank.unresolved?null:rank.position,emptyPosition:'=',
-      qualified:!!group&&!rank.unresolved&&groupQualifyingSeeds.value.has(`${rank.position}${group}`),
+      key:id,team:displayTeam(byEntry.value.get(id)),position:hasResults?rank.position:null,shared:hasResults&&rank.unresolved,
+      qualified:hasResults&&!!group&&placesQualify(rank.position,rank.teamIds.length,position=>groupQualifyingSeeds.value.has(`${position}${group}`)),
       played:stats?.played,difference:stats?.goalDifference,points:stats?.points,
     };
   }));

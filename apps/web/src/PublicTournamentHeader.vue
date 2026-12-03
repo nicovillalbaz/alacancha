@@ -33,10 +33,12 @@ function close(){expanded.value=false;trigger.value?.focus();}
       <PublicImage v-if="organizationLogo" class="tournament-org-logo" :src="organizationLogo" />
       <span>{{ organizationName || 'Torneos' }}</span>
     </div>
-    <button ref="trigger" type="button" class="tournament-trigger" :aria-expanded="expanded" aria-controls="public-tournament-list" @click="toggle">
-      <PublicImage v-if="emblem" class="tournament-logo" :src="emblem" /><Icon v-else name="trophy" />
-      <strong>{{ title || 'Elegí un torneo' }}</strong><Icon name="chevron" class="tournament-chevron" :class="{expanded}" />
-    </button>
+    <h1 class="tournament-title">
+      <button ref="trigger" type="button" class="tournament-trigger" :aria-expanded="expanded" aria-controls="public-tournament-list" @click="toggle">
+        <PublicImage v-if="emblem" class="tournament-logo" :src="emblem" /><Icon v-else name="trophy" />
+        <strong>{{ title || 'Elegí un torneo' }}</strong><Icon name="chevron" class="tournament-chevron" :class="{expanded}" />
+      </button>
+    </h1>
   </header>
   <nav v-show="expanded" id="public-tournament-list" class="tournament-list" aria-label="Torneos" @keydown.esc="close">
     <label v-if="tournaments.length>1" class="tournament-search">
@@ -57,6 +59,7 @@ function close(){expanded.value=false;trigger.value?.focus();}
 .tournament-label span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .tournament-back,.tournament-trigger{border:0;background:transparent;color:#fff;cursor:pointer}
 .tournament-back{display:grid;place-items:center;width:44px;height:44px;margin-left:-12px;padding:0;flex:none}
+.tournament-title{margin:0;font:inherit}
 .tournament-trigger{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;text-align:left;font:inherit}
 .tournament-trigger strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem}
 .tournament-header .icon{width:17px;height:17px;flex:none}

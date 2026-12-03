@@ -10,6 +10,15 @@ import {invalidatePanelMutation} from '../apps/web/src/panel-mutations.ts';
 import {organizerReads} from '../apps/web/src/view-reads.ts';
 import {resolveAnnouncedPair} from '../apps/web/src/announced-fixture.ts';
 import {primePublicReads,publicApi} from '../apps/web/src/public-start.ts';
+import {placesQualify} from '../apps/web/src/public-display.ts';
+
+test('un empate se marca cuando todos sus puestos quedan en zona de clasificación',()=>{
+  assert.equal(placesQualify(3,6,position=>position<=8),true);
+  assert.equal(placesQualify(7,3,position=>position<=8),false);
+  assert.equal(placesQualify(9,1,position=>position<=8),false);
+  assert.equal(placesQualify(3,2,position=>[1,2,3,4].includes(position)),true);
+  assert.equal(placesQualify(4,2,position=>[1,2,3,4].includes(position)),false);
+});
 
 test('un enlace a un cruce conserva el partido cuando cambia el orden de su jornada',()=>{
   const first={homeEntryId:'first',awayEntryId:'second'};

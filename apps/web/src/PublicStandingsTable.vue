@@ -15,7 +15,7 @@ const emit = defineEmits<{ openTeam: [entryId: string] }>();
       <thead><tr><th scope="col" colspan="2">Equipo</th><th scope="col">PJ</th><th scope="col">DG</th><th scope="col">Pts</th></tr></thead>
       <tbody>
         <tr v-for="row in rows" :key="row.key">
-          <td><PublicStandingPosition :position="row.position" :empty="row.emptyPosition" :qualified="row.qualified" /></td>
+          <td><PublicStandingPosition :position="row.position" :empty="row.emptyPosition" :qualified="row.qualified" :shared="row.shared" /></td>
           <th scope="row">
             <PublicTeamLink :entry-id="row.team.entryId" :name="row.team.name" content-label @open="emit('openTeam',$event)">
               <TeamCrest size="sm" :name="row.team.name" :team-id="row.team.teamId ?? undefined" :organization-id="organizationId"

@@ -31,6 +31,7 @@ export type PublicStandingRow = {
   team: PublicDisplayTeam;
   position: number | null;
   emptyPosition?: string;
+  shared?: boolean;
   qualified?: boolean;
   played?: number;
   difference?: number;
@@ -45,3 +46,10 @@ export type PublicTeamListItem = {
   total?: number | string;
   rank?: number;
 };
+
+export function placesQualify(first:number,count:number,qualifies:(position:number)=>boolean) {
+  for (let position=first;position<first+count;position++) {
+    if (!qualifies(position)) return false;
+  }
+  return true;
+}

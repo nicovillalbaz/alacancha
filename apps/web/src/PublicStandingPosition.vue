@@ -1,10 +1,11 @@
 <script setup lang="ts">
-defineProps<{ position: number | null; qualified?: boolean; empty?: string }>();
+defineProps<{ position: number | null; qualified?: boolean; shared?: boolean; empty?: string }>();
 </script>
 
 <template>
   <span class="standing-position" :class="{qualified: qualified && position !== null}">
     {{ position ?? empty ?? '—' }}
+    <span v-if="shared" class="standing-status"> (puesto compartido)</span>
     <span v-if="qualified && position !== null" class="standing-status"> en zona de clasificación</span>
   </span>
 </template>
