@@ -3,6 +3,7 @@ import type { DatabasePool } from '@torneos/db';
 import { publicSectionLabels, publicSectionMetadata, type PublicSection } from '@torneos/shared';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { publicOpeningMatches } from './public-opening.ts';
 
 type Page = { organization_id: string; organization_name: string; public_slug: string; has_logo: boolean; tournament_id: string; tournament_name: string; tournament_slug: string | null; has_emblem: boolean; official: boolean; preview: boolean; position?: boolean; announced_categories?: string[]; standings?: boolean };
 export const publicPagesSql = `SELECT DISTINCT o.id organization_id,o.name organization_name,o.public_slug,(o.logo_id IS NOT NULL) has_logo,t.id tournament_id,t.name tournament_name,t.public_slug tournament_slug,(t.emblem_id IS NOT NULL) has_emblem,true official,false preview
@@ -28,6 +29,24 @@ const escapeHtml = (value: string) => value.replaceAll('&','&amp;').replaceAll('
 const escapeXml = escapeHtml;
 const typeFor = (path: string) => path.endsWith('.js') ? 'text/javascript; charset=utf-8' : path.endsWith('.css') ? 'text/css; charset=utf-8' : path.endsWith('.webp') ? 'image/webp' : path.endsWith('.png') ? 'image/png' : path.endsWith('.svg') ? 'image/svg+xml' : path.endsWith('.webmanifest') ? 'application/manifest+json' : 'application/octet-stream';
 const cupPath = (page: Page) => page.tournament_slug ? `/${page.tournament_slug}` : `/${page.public_slug}/${page.tournament_id}`;
+type ManifestEntry = { file: string; imports?: string[] };
+async function preloadPublicModules(dist: string, tournament?: Page) {
+  try {
+    const manifest = JSON.parse(await readFile(resolve(dist, '.vite/manifest.json'), 'utf8')) as Record<string, ManifestEntry>;
+    const assets = new Set<string>();
+    function add(key: string) {
+      const entry = manifest[key];
+      if (!entry || !/^assets\/[a-zA-Z0-9._-]+\.js$/.test(entry.file) || assets.has(entry.file)) return;
+      assets.add(entry.file);
+      for (const dependency of entry.imports || []) add(dependency);
+    }
+    add('src/public-entry.ts');
+    if (tournament) add(tournament.position ? 'src/PublicPositionPortal.vue' : 'src/FanPortal.vue');
+    return [...assets].map(asset => `<link rel="modulepreload" crossorigin href="/${asset}">`).join('');
+  } catch {
+    return '';
+  }
+}
 function sectionsFor(page: Page): PublicSection[] {
   if (page.position || page.announced_categories?.length || (!page.official && !page.preview)) return ['partidos','fixture','clasificacion','goleadores','valla','equipos'];
   if (!page.official) return ['equipos'];
@@ -115,13 +134,31 @@ export function registerPublicWebRoutes(app: FastifyInstance, pool: DatabasePool
       organization?.has_logo && `/api/v1/public/organizations/${tournament.organization_id}/logo`,
       tournament.has_emblem && `/api/v1/public/organizations/${tournament.organization_id}/tournaments/${tournament.tournament_id}/emblem`,
     ] : [];
-    const preloadedBadges = badges.filter(Boolean).map(src => `<link rel="preload" as="image" href="${escapeHtml(`${src}?size=128`)}">`).join('');
-    shell = shell.replace(/<title>[^<]*<\/title>/, '').replace(/<meta name="description"[^>]*>/, '').replace('</head>', `${meta}${preloadedBadges}${analytics}</head>`);
+    const preloadedBadges = badges.filter(Boolean).map(src => `<link rel="preload" fetchpriority="low" as="image" href="${escapeHtml(`${src}?size=128`)}">`).join('');
+    const canReadOpeningMatches = tournament && !directDetail && (!requestedSection || requestedSection === 'partidos');
+    const [modules, openingMatches] = await Promise.all([
+      publicPage ? preloadPublicModules(webDist, tournament) : '',
+      canReadOpeningMatches ? publicOpeningMatches(pool, tournament, cupPath(tournament)).catch(error => {
+        request.log.warn({ err: error }, 'No se pudo preparar el inicio público');
+        return [];
+      }) : [],
+    ]);
+    shell = shell.replace(/<title>[^<]*<\/title>/, '').replace(/<meta name="description"[^>]*>/, '').replace('</head>', `${meta}${modules}${preloadedBadges}${analytics}</head>`);
     const publicData = tournament
       ? ` data-public-tournament-id="${tournament.tournament_id}"${tournament.official&&!tournament.position?' data-public-fixture="1"':''}${!tournament.position&&tournament.announced_categories?.length?` data-public-announced-categories="${escapeHtml(tournament.announced_categories.join(','))}"`:''}`
       : '';
     const drawHint = tournament?.position ? ' data-public-position="1"' : tournament && !organizationPages.some(page=>page.position) ? ' data-public-draws="0"' : '';
-    if (publicPage) shell = shell.replace('<div id="app"></div>', `<div id="app" data-public-path="${escapeHtml(path)}"${organization?` data-public-organization-id="${organization.organization_id}"`:''}${publicData}${drawHint}></div><noscript><main><h1>${escapeHtml(section ? section.title : name)}</h1><p>${escapeHtml(description)}</p>${children.length?`<ul>${children.map(child=>`<li><a href="${escapeHtml(child.url)}">${escapeHtml(child.name)}</a></li>`).join('')}</ul>`:''}</main></noscript>`);
+    if (publicPage) {
+      const hasOpening = path !== '/index.html' && !directDetail && (!tournament || canReadOpeningMatches);
+      const heading = segments.length===0 ? 'Organizaciones' : name;
+      const links = children.map(child => `<a href="${escapeHtml(child.url)}"${!tournament ? ' data-opening-row' : ''}>${escapeHtml(child.name)}</a>`).join('');
+      const games = openingMatches.map(match => {
+        const date = match.date && /^\d{4}-\d{2}-\d{2}$/.test(match.date) ? match.date.split('-').reverse().join('/') : '';
+        return `<a class="public-open-match" href="${escapeHtml(match.href)}" data-opening-row><strong>${escapeHtml(match.home)} – ${escapeHtml(match.away)}</strong>${date ? `<time datetime="${match.date}">${date}</time>` : ''}</a>`;
+      }).join('');
+      const opening = hasOpening ? `<main id="public-opening" class="public-open"><header><div>${tournament ? `<p>${escapeHtml(organization!.organization_name)}</p>` : ''}<h1>${escapeHtml(heading)}</h1></div></header><div class="public-open-body">${games ? `<h2>Partidos</h2>${games}` : ''}${links ? `<nav aria-label="${tournament ? 'Secciones del torneo' : heading === 'Organizaciones' ? 'Organizaciones' : 'Torneos'}" class="${tournament ? 'public-open-tabs' : 'public-open-list'}">${links}</nav>` : ''}</div></main>` : `<noscript><main><h1>${escapeHtml(section ? section.title : name)}</h1><p>${escapeHtml(description)}</p>${links}</main></noscript>`;
+      shell = shell.replace('<div id="app"></div>', () => `${opening}<div id="app" data-public-path="${escapeHtml(path)}"${organization?` data-public-organization-id="${organization.organization_id}"`:''}${publicData}${drawHint}></div>`);
+    }
     return reply.code(publicPage ? 200 : segments[0]==='acceso'||segments[0]==='panel' ? 200 : 404).type('text/html; charset=utf-8').send(shell);
   });
 }

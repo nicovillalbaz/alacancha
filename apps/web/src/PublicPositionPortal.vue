@@ -276,7 +276,7 @@ onUnmounted(()=>window.removeEventListener('popstate',restorePublicLocation));
 </script>
 
 <template>
-  <div class="position-public">
+  <div class="position-public" :data-public-ready="!competitionLoading || competition ? '' : undefined">
     <header v-if="!selectedMatch&&!selectedGame&&!selectedTeam" class="public-header"><div class="public-header-top"><button type="button" class="public-back" aria-label="Volver a organizaciones" @click="emit('navigate','publico')"><Icon name="back" /></button><PublicImage v-if="organization?.logo_id" :src="`/api/v1/public/organizations/${organization.id}/logo`" class="public-org-logo" /><small>{{ organization?.name }}</small></div><button type="button" :aria-expanded="selectorOpen" @click="selectorOpen=!selectorOpen"><PublicImage v-if="current?.has_emblem && organization" :src="`/api/v1/public/organizations/${organization.id}/tournaments/${current.tournament_id}/emblem`" class="public-cup-logo" /><Icon v-else name="trophy"/><strong>{{ current?.tournament_name||'Elegí un torneo' }}</strong><Icon name="chevron"/></button></header>
     <div v-if="!selectedMatch&&!selectedGame&&!selectedTeam&&selectorOpen" class="public-selector"><button v-for="draw in menu" :key="draw.tournament_id" type="button" @click="chooseTournament(draw.tournament_id)">{{ draw.tournament_name }}<Icon name="arrow"/></button></div>
     <template v-else-if="current&&!selectedMatch&&!selectedGame&&!selectedTeam">

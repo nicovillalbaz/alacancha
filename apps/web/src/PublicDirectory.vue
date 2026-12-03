@@ -45,7 +45,7 @@ onUnmounted(() => { clearTimeout(searchTimer); searchController?.abort(); });
 </script>
 
 <template>
-  <div class="public-directory">
+  <div class="public-directory" :data-public-ready="!loading ? '' : undefined">
     <header class="directory-header"><div class="directory-top"><a href="/acceso">Acceso</a></div><h1>Organizaciones</h1></header>
     <div class="directory-body">
       <label class="directory-search"><Icon name="search" /><span class="sr-only">Buscar organización o torneo</span><input v-model="query" type="search" placeholder="Buscar organización o torneo" autocomplete="off"></label>

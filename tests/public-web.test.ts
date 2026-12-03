@@ -62,14 +62,30 @@ test('Analytics requiere ID válido y solo se inserta en páginas públicas', as
   } finally {await app.close();await rm(directory,{recursive:true,force:true});}
 });
 
-test('alias de torneo abre directo, conserva SEO y redirige enlaces largos', async () => {
+test('alias de torneo abre directo, conserva SEO y entrega partidos publicados antes del JavaScript', async () => {
   const directory=await mkdtemp(join(tmpdir(),'torneos-alias-'));
   const tournamentId='33333333-3333-4333-8333-333333333333';
-  const page={organization_id:'11111111-1111-4111-8111-111111111111',organization_name:'Federación Caacupeña',public_slug:'federacion-larga',has_logo:true,tournament_id:tournamentId,tournament_name:'Copa Caacupé',tournament_slug:'fcfs-copacaacupe',has_emblem:true,official:false,preview:false};
-  const pool={query:async()=>({rows:[page]})} as unknown as DatabasePool;
+  const page={organization_id:'11111111-1111-4111-8111-111111111111',organization_name:'Federación Caacupeña',public_slug:'federacion-larga',has_logo:true,tournament_id:tournamentId,tournament_name:'Copa Caacupé',tournament_slug:'fcfs-copacaacupe',has_emblem:true,official:false,preview:false,position:true};
+  const snapshot={
+    slots:[{slot_code:'A1',team_name:'Local & Club'},{slot_code:'B1',team_name:'<Visitante>'}],
+    games:Array.from({length:6},(_,i)=>({code:`G${i+1}`,stage:'groups',jornada_no:i+1,planned_date:'2026-12-03',home_ref:'A1',away_ref:'B1'})),
+  };
+  const pool={query:async(sql:string,scope?:string[])=>{
+    if(sql.startsWith('SELECT p.snapshot')){
+      assert.deepEqual(scope,[page.organization_id,tournamentId]);
+      return {rows:[{snapshot}]};
+    }
+    return {rows:[page]};
+  }} as unknown as DatabasePool;
   const app=Fastify();
   try{
     await writeFile(join(directory,'index.html'),'<html><head><title>Inicio</title></head><body><div id="app"></div></body></html>');
+    await mkdir(join(directory,'.vite'));
+    await writeFile(join(directory,'.vite','manifest.json'),JSON.stringify({
+      'src/public-entry.ts':{file:'assets/public-entry.js'},
+      'src/PublicPositionPortal.vue':{file:'assets/PublicPositionPortal-ready.js'},
+      'src/panel-entry.ts':{file:'assets/panel-entry.js'},
+    }));
     registerPublicWebRoutes(app,pool,'https://torneos.example',directory);
     const direct=await app.inject('/fcfs-copacaacupe');
     assert.equal(direct.statusCode,200);
@@ -77,6 +93,17 @@ test('alias de torneo abre directo, conserva SEO y redirige enlaces largos', asy
     assert.match(direct.body,/data-public-tournament-id="33333333-3333-4333-8333-333333333333"/);
     assert.match(direct.body,/rel="canonical" href="https:\/\/torneos.example\/fcfs-copacaacupe"/);
     assert.match(direct.body,/og:image/);
+    assert.match(direct.body,/<main id="public-opening"/);
+    assert.match(direct.body,/Local &amp; Club – &lt;Visitante&gt;/);
+    assert.match(direct.body,/href="\/fcfs-copacaacupe\?partido=G1"/);
+    assert.match(direct.body,/datetime="2026-12-03">03\/12\/2026/);
+    assert.equal([...direct.body.matchAll(/data-opening-row/g)].length,4);
+    assert.doesNotMatch(direct.body,/partido=G5/);
+    assert.match(direct.body,/rel="modulepreload" crossorigin href="\/assets\/PublicPositionPortal-ready.js"/);
+    assert.doesNotMatch(direct.body,/panel-entry\.js/);
+    assert.doesNotMatch((await app.inject('/panel')).body,/public-opening|public-entry\.js/);
+    assert.doesNotMatch((await app.inject('/index.html')).body,/id="public-opening"/);
+    assert.doesNotMatch((await app.inject('/fcfs-copacaacupe?partido=G1')).body,/id="public-opening"/);
     const classification=await app.inject('/fcfs-copacaacupe?vista=clasificacion&origen=mensaje');
     assert.equal(classification.statusCode,200);
     assert.match(classification.body,/<title>Clasificación · Copa Caacupé<\/title>/);
@@ -85,6 +112,7 @@ test('alias de torneo abre directo, conserva SEO y redirige enlaces largos', asy
     assert.doesNotMatch(classification.body,/origen=mensaje/);
     assert.match(classification.body,/href="https:\/\/torneos.example\/fcfs-copacaacupe\?vista=equipos"/);
     assert.match(classification.body,/data-public-tournament-id="33333333-3333-4333-8333-333333333333"/);
+    assert.doesNotMatch(classification.body,/id="public-opening"/);
     for(const oldPath of ['/federacion-larga',`/federacion-larga/${tournamentId}`]){
       const old=await app.inject(oldPath);assert.equal(old.statusCode,308);assert.equal(old.headers.location,'https://torneos.example/fcfs-copacaacupe');
     }
@@ -94,6 +122,7 @@ test('alias de torneo abre directo, conserva SEO y redirige enlaces largos', asy
     const sitemap=await app.inject('/sitemap.xml');assert.match(sitemap.body,/fcfs-copacaacupe/);assert.doesNotMatch(sitemap.body,/federacion-larga/);
     assert.match(sitemap.body,/fcfs-copacaacupe\?vista=clasificacion/);
     page.preview=true;
+    page.position=false;
     const onlyTeams=await app.inject('/sitemap.xml');
     assert.match(onlyTeams.body,/fcfs-copacaacupe\?vista=equipos/);
     assert.doesNotMatch(onlyTeams.body,/vista=clasificacion/);

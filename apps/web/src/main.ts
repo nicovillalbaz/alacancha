@@ -3,6 +3,18 @@ import { startFixtureReads, type FixtureStart } from './fixture-start.ts';
 import '../../../packages/ui/src/styles.css';
 
 const root = document.getElementById('app')!;
+const opening = document.getElementById('public-opening');
+let openingObserver: MutationObserver | undefined;
+
+function finishPublicOpening() {
+  openingObserver?.disconnect();
+  openingObserver = undefined;
+  if (!opening?.isConnected) return;
+  const focused = opening.contains(document.activeElement);
+  opening.remove();
+  root.hidden = false;
+  if (focused) root.querySelector<HTMLElement>('#contenido')?.focus({ preventScroll: true });
+}
 // Distinct import sites keep Vite's preload list scoped to each area.
 const loadArea = {
   public: () => import('./public-entry.ts'),
@@ -58,6 +70,13 @@ function showCurrentArea() {
   wait.setAttribute('role','status');
   wait.textContent = 'Cargando…';
   root.replaceChildren(wait);
+  if (area === 'public' && root.dataset.publicPath === location.pathname && !location.hash.startsWith('#/') && opening?.isConnected) {
+    root.hidden = true;
+    openingObserver = new MutationObserver(() => {
+      if (root.querySelector('[data-public-ready], [role="alert"]')) finishPublicOpening();
+    });
+    openingObserver.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-public-ready', 'role'] });
+  } else finishPublicOpening();
 
   // The browser can read the direct fixture while the organizer entry downloads.
   startingFixture = isFixtureOverview(route) ? startFixtureReads(route) : undefined;
@@ -76,6 +95,7 @@ function showCurrentArea() {
     cacheVisitedAssets();
   }).catch(() => {
     if (epoch !== areaEpoch) return;
+    finishPublicOpening();
     startingFixture?.cancel();
     startingFixture = undefined;
     wait.setAttribute('role','alert');
