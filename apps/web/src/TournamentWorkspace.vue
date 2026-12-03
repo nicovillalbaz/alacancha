@@ -60,7 +60,8 @@ function announcedStatuses(categoryId:string,ordinal:number){
   return Object.fromEntries(day.matches.filter(match=>match.category_id===categoryId).map(match=>[
     `${match.home_entry_id}:${match.away_entry_id}`,
     {score:props.scores[match.id]?`${props.scores[match.id].home} : ${props.scores[match.id].away}`:null,
-      label:props.scores[match.id]?'Final':day.status==='published'?'Publicado · fecha pendiente':'Preparado · sin publicar'}
+      label:props.scores[match.id]?'Final':day.status==='published'?(match.match_time||(match.match_date?'Publicado':'Publicado · fecha pendiente')):'Preparado · sin publicar',
+      date:match.match_date}
   ]));
 }
 const scheduledPairs=computed(()=>new Set(props.days.filter(day=>!day.archivedAt).flatMap(day=>day.matches.map(match=>`${match.category_id}:${[match.home_entry_id,match.away_entry_id].sort().join(':')}`))));

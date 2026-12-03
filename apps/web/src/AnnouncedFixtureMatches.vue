@@ -1,25 +1,37 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import TeamCrest from './TeamCrest.vue';
 import Icon from './Icon.vue';
 import PublicTeamLink from './PublicTeamLink.vue';
 import { matchRowClicked } from './public-navigation.ts';
-import { announcedDate, type AnnouncedRound } from './announced-fixture.ts';
+import { announcedDate, type AnnouncedPair, type AnnouncedRound } from './announced-fixture.ts';
 
 type Team={entry_id:string;team_id:string;name:string;color:string;has_shield:boolean};
-const props=withDefaults(defineProps<{rounds:AnnouncedRound[];teams:Team[];organizationId?:string;interactive?:boolean;busy?:boolean;teamLinks?:boolean;statusByPair?:Record<string,{score:string|null;label:string}>}>(),{interactive:true,busy:false,statusByPair:()=>({})});
-const emit=defineEmits<{ 'open-match':[ordinal:number,match:{homeEntryId:string;awayEntryId:string}]; 'open-team':[entryId:string] }>();
-const matchLabel=(round:AnnouncedRound,match:AnnouncedRound['matches'][number]) =>
-  `Abrir partido: ${teamByEntry(match.homeEntryId)?.name} contra ${teamByEntry(match.awayEntryId)?.name}, jornada ${round.ordinal}, ${round.date?announcedDate(round.date):'pendiente de fecha'}`;
+const props=withDefaults(defineProps<{rounds:AnnouncedRound[];teams:Team[];organizationId?:string;interactive?:boolean;busy?:boolean;teamLinks?:boolean;statusByPair?:Record<string,{score:string|null;label:string;date?:string|null}>}>(),{interactive:true,busy:false,statusByPair:()=>({})});
+const emit=defineEmits<{ 'open-match':[ordinal:number,match:AnnouncedPair]; 'open-team':[entryId:string] }>();
 const teamByEntry=(id:string)=>props.teams.find(team=>team.entry_id===id);
-const status=(match:{homeEntryId:string;awayEntryId:string})=>props.statusByPair[`${match.homeEntryId}:${match.awayEntryId}`];
+const status=(match:AnnouncedPair)=>props.statusByPair[`${match.homeEntryId}:${match.awayEntryId}`];
+const matchDate=(round:AnnouncedRound,match:AnnouncedPair)=>status(match)?.date || round.date || '';
+const roundDates=computed(()=>Object.fromEntries(props.rounds.map(round=>{
+  const dates=[...new Set(round.matches.map(match=>matchDate(round,match)))];
+  return [round.ordinal,dates.length===1?dates[0]:''];
+})));
+function matchLabel(round:AnnouncedRound,match:AnnouncedPair) {
+  const date=matchDate(round,match);
+  return `Abrir partido: ${teamByEntry(match.homeEntryId)?.name} contra ${teamByEntry(match.awayEntryId)?.name}, jornada ${round.ordinal}, ${date?announcedDate(date):'pendiente de fecha'}`;
+}
 </script>
 
 <template>
   <section v-for="round in rounds" :key="round.ordinal" class="announced-round">
-    <h2>Jornada {{ round.ordinal }}<template v-if="round.date"> · <time :datetime="round.date">{{ announcedDate(round.date) }}</time></template></h2>
+    <h2>Jornada {{ round.ordinal }}<template v-if="roundDates[round.ordinal]"> · <time :datetime="roundDates[round.ordinal]">{{ announcedDate(roundDates[round.ordinal]) }}</time></template></h2>
     <component v-for="match in round.matches" :is="interactive&&!teamLinks?'button':'div'" :key="`${match.homeEntryId}:${match.awayEntryId}`" :type="interactive&&!teamLinks?'button':undefined" :disabled="interactive&&!teamLinks&&busy||undefined" class="announced-match" :class="{'read-only':!interactive}" :aria-label="interactive&&!teamLinks?matchLabel(round,match):undefined" @click="interactive&&!busy&&(!teamLinks||matchRowClicked($event))&&emit('open-match',round.ordinal,match)">
       <PublicTeamLink class="announced-side" :name="teamByEntry(match.homeEntryId)?.name||'Equipo'" :entry-id="teamLinks?match.homeEntryId:undefined" @open="emit('open-team',$event)"><TeamCrest size="sm" :name="teamByEntry(match.homeEntryId)?.name||'Equipo'" :team-id="teamByEntry(match.homeEntryId)?.team_id" :organization-id="organizationId" :color="teamByEntry(match.homeEntryId)?.color" :has-shield="teamByEntry(match.homeEntryId)?.has_shield" /><strong>{{ teamByEntry(match.homeEntryId)?.name }}</strong></PublicTeamLink>
-      <component :is="teamLinks?'button':'span'" :type="teamLinks?'button':undefined" :disabled="teamLinks&&busy||undefined" class="announced-center" :class="{'public-match-action':teamLinks}" :aria-label="teamLinks?matchLabel(round,match):undefined" @click="teamLinks&&interactive&&!busy&&emit('open-match',round.ordinal,match)"><b>{{ status(match)?.score||'vs' }}</b><small>{{ status(match)?.label||(round.date?'Hora por confirmar':'Pendiente de fecha') }}</small></component>
+      <component :is="teamLinks?'button':'span'" :type="teamLinks?'button':undefined" :disabled="teamLinks&&busy||undefined" class="announced-center" :class="{'public-match-action':teamLinks}" :aria-label="teamLinks?matchLabel(round,match):undefined" @click="teamLinks&&interactive&&!busy&&emit('open-match',round.ordinal,match)">
+        <b>{{ status(match)?.score||'vs' }}</b>
+        <small>{{ status(match)?.label||(matchDate(round,match)?'Hora por confirmar':'Pendiente de fecha') }}</small>
+        <small v-if="!roundDates[round.ordinal]&&matchDate(round,match)"><time :datetime="matchDate(round,match)">{{ announcedDate(matchDate(round,match)) }}</time></small>
+      </component>
       <PublicTeamLink class="announced-side away" :name="teamByEntry(match.awayEntryId)?.name||'Equipo'" :entry-id="teamLinks?match.awayEntryId:undefined" @open="emit('open-team',$event)"><TeamCrest size="sm" :name="teamByEntry(match.awayEntryId)?.name||'Equipo'" :team-id="teamByEntry(match.awayEntryId)?.team_id" :organization-id="organizationId" :color="teamByEntry(match.awayEntryId)?.color" :has-shield="teamByEntry(match.awayEntryId)?.has_shield" /><strong>{{ teamByEntry(match.awayEntryId)?.name }}</strong></PublicTeamLink>
       <Icon v-if="interactive" name="arrow" class="announced-arrow" />
     </component>

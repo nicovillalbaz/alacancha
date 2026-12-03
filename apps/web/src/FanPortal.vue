@@ -138,8 +138,8 @@ const announcedStatuses=computed(()=>Object.fromEntries(Object.entries(published
   const homeEntryId=key.split(':')[0],homeTeamId=announced.value?.teams.find(team=>team.entry_id===homeEntryId)?.team_id;
   const reversed=match.home_team_id!==homeTeamId;
   const score=match.result?`${reversed?match.result.score.away:match.result.score.home} : ${reversed?match.result.score.home:match.result.score.away}`:null;
-  const label=match.result?.status==='official'?'Final':match.result?.status==='provisional'?'Provisional':match.match_date?shortDate(match.match_date):'Publicado · fecha pendiente';
-  return [key,{score,label}];
+  const label=match.result?.status==='official'?'Final':match.result?.status==='provisional'?'Provisional':match.match_time||(match.match_date?'Publicado':'Publicado · fecha pendiente');
+  return [key,{score,label,date:match.match_date}];
 })));
 const pendingAnnouncedRounds=computed(()=>announced.value?.rounds.map(round=>({...round,matches:round.matches.filter(pair=>!publishedAnnouncedMatches.value[`${pair.homeEntryId}:${pair.awayEntryId}`])})).filter(round=>round.matches.length)||[]);
 function openAnnouncedMatch(ordinal:number,pair:{homeEntryId:string;awayEntryId:string}){
