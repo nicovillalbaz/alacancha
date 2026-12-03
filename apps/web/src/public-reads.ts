@@ -1,3 +1,5 @@
+import type { PublicMatchPlayer } from '@torneos/shared';
+
 export const PUBLIC_SCORER_LIMIT = 10;
 
 export interface PublicFixtureMatchSummary {
@@ -21,6 +23,23 @@ export interface PublicFixtureDay {
   matches: PublicFixtureMatchSummary[];
 }
 
+export type PublicMatchEvent = {
+  id: string;
+  kind: string;
+  side: 'home' | 'away' | 'unknown';
+  period: string | null;
+  minute: number | null;
+  cardLabel: string | null;
+  cardColor: string | null;
+  name: string;
+  relatedName: string | null;
+};
+
+export interface PublicFixtureMatchDetail extends PublicFixtureMatchSummary {
+  venue_name: string | null;
+  result: (NonNullable<PublicFixtureMatchSummary['result']> & { events: PublicMatchEvent[]; players: PublicMatchPlayer[] }) | null;
+}
+
 export interface PublicPortalTournament {
   id: string;
   name: string;
@@ -32,7 +51,10 @@ export interface PublicPortalTournament {
   has_public_bracket: boolean;
   category_id: string;
   category_name: string;
-  rules: { initialPhase: { mode: string } | null } | null;
+  rules: {
+    initialPhase: { mode: string } | null;
+    qualification?: { from: 'league'; top: number } | { from: 'groups'; perGroup: number } | { from: 'direct' } | null;
+  } | null;
 }
 
 export type PublicPositionView = 'resumen'|'clasificacion'|'goleadores'|'valla'|'equipos';

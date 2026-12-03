@@ -5,6 +5,8 @@
 - Implementar cada función o corrección en el flujo común cuando los torneos compartan el mismo comportamiento. Usar la configuración del torneo y su reglamento versionado para elegir formatos, tarifas, tarjetas y demás variantes. Un torneo nuevo con esa configuración debe poder usar la función desde el principio.
 - Mantener los datos propios en su organización y copa. Los dorsales, las nóminas, las actas y las fichas de equipo usan las mismas reglas de aplicación. El importe sugerido del derecho de partido se guarda por torneo y puede quedar vacío. Los Gs. 20.000 de Caacupé corresponden a su configuración.
 - Antes de publicar un cambio compartido, probar con datos de ensayo un torneo existente y uno recién creado. Cuando cambie el flujo según el formato, cubrir al menos dos formatos representativos y el estado sin configuración. Cotejar las actas, las publicaciones y los cobros previos que el cambio pueda afectar. Documentar las diferencias deportivas que requieran una plantilla adicional.
+- Los formatos del portal adaptan sus datos a la misma cabecera, filas de partidos y fixture, fichas y listas de equipos, tablas, goleadores y valla. La estructura y el estilo viven en esos componentes compartidos. La agrupación, las instancias y los cupos provienen de la configuración publicada. Mostrar los cruces anunciados en su jornada y la fecha efectiva de cada partido cuando la jornada se divide.
+- Cargar el marcador del listado con el resumen. Pedir eventos y plantel juntos al abrir la ficha. Mantener visible el contenido válido al revalidar la misma ficha y usar el acta para ubicar goles y tarjetas junto al jugador. En equipos y actas, ordenar los dorsales numéricamente y dejar al final las fichas sin dorsal.
 
 ## Escudos, logos y emblemas
 

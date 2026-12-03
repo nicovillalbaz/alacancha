@@ -28,6 +28,7 @@ import { positionCompetitionState, syncPositionMatches } from './position-compet
 import { registerPublicWebRoutes } from './public-web.ts';
 import { publicVisitReport, recordPublicVisit } from './public-visits.ts';
 import { publicPlayerName, publicTeamRoster } from './public-team-roster.ts';
+import { publicMatchPlayers, type PublicMatchRoster } from './public-match-players.ts';
 import { attributeMatchEvents, canonicalRegistrationId, registrationMerges } from './player-registration-merges.ts';
 import { tournamentImageDelivery } from './tournament-images.ts';
 
@@ -535,6 +536,8 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     CASE WHEN r.rules IS NULL THEN NULL ELSE jsonb_build_object('initialPhase',
       CASE WHEN r.rules->'initialPhase'->>'mode' IS NULL THEN NULL
       ELSE jsonb_build_object('mode',r.rules->'initialPhase'->>'mode') END)
+      || CASE WHEN jsonb_typeof(r.rules->'competitionPlan'->'qualification')='object'
+        THEN jsonb_build_object('qualification',r.rules->'competitionPlan'->'qualification') ELSE '{}'::jsonb END
     END rules ${tournamentListSource}`;
   app.get('/api/v1/organizations/:id/tournaments', async (request) => {
     const organizationId = uuid((request.params as { id: string }).id);
@@ -2678,26 +2681,48 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       }));
     }
     const [bracket,{rows:results}] = await Promise.all([
-      bracketsByMatch(),pool.query(`SELECT r.match_id,r.status,r.roster_snapshot,approved.snapshot approved_snapshot,submitted.snapshot submitted_snapshot,rv.rules
+      bracketsByMatch(),pool.query(`SELECT r.match_id,r.status,m.home_entry_id,m.away_entry_id,approved.snapshot approved_snapshot,submitted.snapshot submitted_snapshot,rv.rules,
+        coalesce(nullif(r.roster_snapshot->'home','[]'::jsonb),home_lineup.snapshot->'players','[]'::jsonb) home_players,
+        coalesce(nullif(r.roster_snapshot->'away','[]'::jsonb),away_lineup.snapshot->'players','[]'::jsonb) away_players
       FROM match_records r LEFT JOIN match_acta_snapshots approved ON approved.organization_id=r.organization_id AND approved.id=r.approval_id
       LEFT JOIN match_acta_snapshots submitted ON submitted.organization_id=r.organization_id AND submitted.id=r.submission_id
+      LEFT JOIN lineup_versions home_lineup ON home_lineup.organization_id=r.organization_id AND home_lineup.id=r.home_lineup_id
+      LEFT JOIN lineup_versions away_lineup ON away_lineup.organization_id=r.organization_id AND away_lineup.id=r.away_lineup_id
       LEFT JOIN draft_matches m ON m.organization_id=r.organization_id AND m.id=r.match_id
       LEFT JOIN rule_versions rv ON rv.organization_id=r.organization_id AND rv.category_id=m.category_id AND rv.version=r.rule_version
       WHERE r.organization_id=$1 AND r.match_id=ANY($2::uuid[])`,[organizationId,ids]),
     ]);
-    type RosterPlayer = { registrationId: string; shirtNumber?: number | null };
-    type PublicRoster = { home?: RosterPlayer[]; away?: RosterPlayer[] };
-    const snapshots=results.map(row=>({matchId:row.match_id,status:row.approved_snapshot?'official':'provisional',snapshot:row.approved_snapshot || (row.status==='submitted'?row.submitted_snapshot:null),rules:row.rules,roster:row.roster_snapshot as PublicRoster|null})).filter(row=>row.snapshot);
-    const publicNames=await playerStatNames(pool,organizationId,[...new Set(snapshots.flatMap(row=>[...(row.snapshot.events as MatchJournalEvent[]).flatMap(event=>[event.registrationId,event.relatedRegistrationId]),...(row.roster?.home||[]).map(player=>player.registrationId),...(row.roster?.away||[]).map(player=>player.registrationId)].filter((id):id is string=>!!id)))]);
-    const resultByMatch=new Map(snapshots.map(row=>{const snapshot=row.snapshot;const events=snapshot.events as MatchJournalEvent[];const voided=new Set(events.filter(event=>event.kind==='void').map(event=>event.voidsEventId));const parsedRules=ruleSchema.safeParse(row.rules);const cards=parsedRules.success?parsedRules.data.advanced?.discipline.customCards||[]:[];const players=(['home','away'] as const).flatMap(side=>{
-        const seen=new Set<string>();
-        return (row.roster?.[side]||[]).flatMap(player=>{
-          const published=publicNames.get(player.registrationId);
-          if(!published?.publicName||seen.has(published.registrationId))return [];
-          seen.add(published.registrationId);
-          return [{side,name:published.name,shirtNumber:player.shirtNumber??published.shirtNumber}];
-        });
-      });return [row.matchId,{status:row.status,score:snapshot.score,shootout:snapshot.shootout,players,events:events.filter(event=>event.kind!=='void'&&!voided.has(event.id)).map(event=>{const card=event.kind==='custom_card'?cards.find(item=>item.code===event.cardCode):null;return {id:event.id,kind:event.kind,teamEntryId:event.teamEntryId,period:event.period,minute:event.minute,cardLabel:card?.label||null,cardColor:card?.color||null,name:event.registrationId&&publicNames.get(event.registrationId)?.publicName?publicNames.get(event.registrationId)!.name:'Jugador',relatedName:event.relatedRegistrationId&&publicNames.get(event.relatedRegistrationId)?.publicName?publicNames.get(event.relatedRegistrationId)!.name:null};})}];}));
+    const snapshots = results.flatMap(row => {
+      const snapshot = row.approved_snapshot || (row.status === 'submitted' ? row.submitted_snapshot : null);
+      if (!snapshot) return [];
+      const entries = { home: row.home_entry_id, away: row.away_entry_id };
+      const roster: PublicMatchRoster = snapshot.roster ?? { home: row.home_players, away: row.away_players };
+      const { active } = projectMatchJournal(snapshot.events as MatchJournalEvent[], entries.home, entries.away);
+      return [{ matchId: row.match_id, status: row.approved_snapshot ? 'official' : 'provisional', snapshot, rules: row.rules, entries, roster, active }];
+    });
+    const registrationIds = snapshots.flatMap(({active,roster}) => [
+      ...active.flatMap(event => [event.registrationId,event.relatedRegistrationId]),
+      ...[...roster.home,...roster.away].map(player => player.registrationId),
+    ]).filter((id): id is string => !!id);
+    const publicNames = await playerStatNames(pool,organizationId,[...new Set(registrationIds)]);
+    function publishedName(registrationId: string | null) {
+      const player = registrationId ? publicNames.get(registrationId) : undefined;
+      return player?.publicName ? player.name : null;
+    }
+    const resultByMatch = new Map(snapshots.map(({matchId,status,snapshot,rules,entries,roster,active}) => {
+      const parsed = ruleSchema.safeParse(rules);
+      const cards = parsed.success ? parsed.data.advanced?.discipline.customCards || [] : [];
+      const players = publicMatchPlayers(roster,active,publicNames,entries,cards);
+      const events = active.map(event => {
+        const card = event.kind === 'custom_card' ? cards.find(item => item.code === event.cardCode) : undefined;
+        return {
+          id: event.id, kind: event.kind, teamEntryId: event.teamEntryId, period: event.period, minute: event.minute,
+          cardLabel: card?.label ?? null, cardColor: card?.color ?? null,
+          name: publishedName(event.registrationId) ?? 'Jugador', relatedName: publishedName(event.relatedRegistrationId),
+        };
+      });
+      return [matchId,{status,score:snapshot.score,shootout:snapshot.shootout,players,events}];
+    }));
     return days.map((day) => ({ id: day.id, ordinal: day.ordinal, edition_id: day.edition_id, edition_name: day.edition_name, tournament_id: day.tournament_id, tournament_name: day.tournament_name,
       matches: day.matches.map((match) => {const result=resultByMatch.get(match.id);return { ...listFields(match,bracket), category_name: match.category_name, venue_name: match.venue_name, court_label: match.court_label, result:result?{...result,events:result.events.map(event=>({id:event.id,kind:event.kind,side:event.teamEntryId===match.home_entry_id?'home':event.teamEntryId===match.away_entry_id?'away':'unknown',period:event.period,minute:event.minute,cardLabel:event.cardLabel,cardColor:event.cardColor,name:event.name,relatedName:event.relatedName}))}:null };} ) }));
   });
@@ -3145,10 +3170,14 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const projection=projectMatchJournal(events,match.home_entry_id,match.away_entry_id);
     return {eventRevision:record.revision,score:projection.score,shootout:projection.shootout,unattributedGoals:projection.unattributedGoals,events};
   }
-  async function appendActa(client:PoolClient,organizationId:string,matchId:string,record:{revision:number},kind:'submitted'|'approved'|'rejected'|'reopened',reason:string,actorId:string) {
+  async function appendActa(client:PoolClient,organizationId:string,matchId:string,record:{revision:number;roster_snapshot?:CaptureRoster;home_lineup_id?:string|null;away_lineup_id?:string|null},kind:'submitted'|'approved'|'rejected'|'reopened',reason:string,actorId:string) {
     const {rows:[version]}=await client.query('SELECT coalesce(max(version),0)::int latest FROM match_acta_snapshots WHERE organization_id=$1 AND match_id=$2',[organizationId,matchId]);
     const snapshot=await actaPayload(client,organizationId,matchId,record),snapshotId=randomUUID();
-    await client.query('INSERT INTO match_acta_snapshots(id,organization_id,match_id,version,kind,event_revision,snapshot,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[snapshotId,organizationId,matchId,version.latest+1,kind,record.revision,snapshot,reason,actorId]);
+    const roster=record.roster_snapshot?await frozenCaptureRoster(client,organizationId,{
+      roster_snapshot:record.roster_snapshot,home_lineup_id:record.home_lineup_id??null,away_lineup_id:record.away_lineup_id??null,
+    }):undefined;
+    const stored=roster?{...snapshot,roster:{home:roster.home,away:roster.away}}:snapshot;
+    await client.query('INSERT INTO match_acta_snapshots(id,organization_id,match_id,version,kind,event_revision,snapshot,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[snapshotId,organizationId,matchId,version.latest+1,kind,record.revision,stored,reason,actorId]);
     await audit(client,actorId,organizationId,`match.acta_${kind}`,snapshotId,reason,null,{matchId,version:version.latest+1,eventRevision:record.revision});
     return {snapshotId,version:version.latest+1,snapshot};
   }
@@ -3382,7 +3411,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const {id,matchId}=request.params as {id:string;matchId:string};const organizationId=uuid(id),match=uuid(matchId),actor=await captureAccess(request,organizationId,match);
     const {reason}=reasonSchema.parse(request.body);
     const result=await transaction(pool,async(client)=>{
-      const {rows:[record]}=await client.query('SELECT revision,status FROM match_records WHERE organization_id=$1 AND match_id=$2 FOR UPDATE',[organizationId,match]);
+      const {rows:[record]}=await client.query('SELECT revision,status,roster_snapshot,home_lineup_id,away_lineup_id FROM match_records WHERE organization_id=$1 AND match_id=$2 FOR UPDATE',[organizationId,match]);
       if (!record) fail(404,'RECORD_NOT_FOUND','No se encontró el partido.');
       if (record.status!=='capturing') fail(409,'RECORD_LOCKED','El acta ya fue enviada.');
       const result=await appendActa(client,organizationId,match,record,'submitted',reason,actor.user_id);
@@ -3425,7 +3454,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const {id,matchId}=request.params as {id:string;matchId:string};const organizationId=uuid(id),match=uuid(matchId),actor=await captureAccess(request,organizationId,match,'review');
     const input=z.object({reason:z.string().trim().min(3).max(300),overrideSignoffs:z.boolean().default(false)}).strict().parse(request.body);
     const result=await transaction(pool,async(client)=>{
-      const {rows:[record]}=await client.query('SELECT revision,status,submission_id,approval_id FROM match_records WHERE organization_id=$1 AND match_id=$2 FOR UPDATE',[organizationId,match]);
+      const {rows:[record]}=await client.query('SELECT revision,status,submission_id,approval_id,roster_snapshot,home_lineup_id,away_lineup_id FROM match_records WHERE organization_id=$1 AND match_id=$2 FOR UPDATE',[organizationId,match]);
       if (!record || record.status!=='submitted' || !record.submission_id) fail(409,'ACTA_NOT_SUBMITTED','Enviá primero el acta para revisión.');
       const {rows:[signs]}=await client.query('SELECT count(*)::int total FROM match_acta_signoffs WHERE organization_id=$1 AND snapshot_id=$2',[organizationId,record.submission_id]);
       if (signs.total<2 && !input.overrideSignoffs) fail(409,'SIGNOFFS_PENDING','Faltan conformidades de los equipos. Marcá la aprobación excepcional y justificá el motivo.');

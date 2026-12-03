@@ -1,0 +1,50 @@
+.public-tournament {
+  min-height: 100svh;
+  background: #fff;
+  color: #14242c;
+}
+.public-tournament-content {
+  max-width: 880px;
+  margin: auto;
+  padding: 8px 16px 18px;
+}
+main.public-tournament-content {
+  padding-bottom: 40px;
+}
+.public-section-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #fff;
+}
+.public-section-controls {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid #dce7e0;
+}
+.public-section-controls::-webkit-scrollbar {
+  display: none;
+}
+.public-section-controls button {
+  flex: none;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: #fff;
+  color: #4d675c;
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.public-section-controls button[aria-pressed=true] {
+  border-bottom-color: #078454;
+  color: #075e40;
+  font-weight: 800;
+}
+.public-section-controls.minor {
+  margin: 6px 0 9px;
+}

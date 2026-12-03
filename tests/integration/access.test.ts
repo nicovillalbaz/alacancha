@@ -1369,6 +1369,14 @@ test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta 
   assert.ok(publicResult?.events.some((event:any)=>event.name==='Lucía Benítez'&&event.side==='home'&&event.period==='PT'));
   assert.ok(publicResult?.events.some((event:any)=>event.name==='Jugador'&&event.kind==='yellow'));
   assert.ok(publicResult?.events.some((event:any)=>event.name==='Lucía Benítez'&&event.kind==='yellow'&&event.period===null));
+  assert.deepEqual(publicResult.players,[{
+    side:'home',name:'Lucía Benítez',shirtNumber:7,
+    marks:[{kind:'goal',label:'Gol',count:1},{kind:'yellow',label:'Tarjeta amarilla',count:1}],
+  }]);
+  const publicDetailPath=`/api/v1/public/organizations/${ids.a}/fixture?partido=${match.id}`;
+  const sameMatch=(await app.inject(publicDetailPath)).json().flatMap((day:any)=>day.matches);
+  assert.deepEqual(sameMatch[0].result.players,publicResult.players);
+  assert.deepEqual((await app.inject(publicDetailPath.replace(ids.a,ids.b))).json(),[]);
   const rosterPath=`${publicDraws}/${categoryId}/teams/${teamEntryId}/players`;
   assert.deepEqual((await app.inject(rosterPath)).json(),[{name:'Lucía Benítez',shirtNumber:0,goals:1,yellowCards:1,redCards:0,customCards:[]}]);
   const rosterCases = [

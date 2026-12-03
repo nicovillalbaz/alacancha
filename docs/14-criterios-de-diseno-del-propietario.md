@@ -34,6 +34,7 @@ OneFootball, Sofascore, AiScore, Copa Fácil, TIMBO y elnine sirven como referen
 - El selector de torneo es un control propio con filas y búsqueda, no el desplegable nativo del navegador. Su cabecera ocupa lo necesario. No crear un segundo scroll dentro de esa lista que deje un bloque blanco vacío.
 - En el organizador, mantener las áreas principales actuales: **Equipos, Pagos, Fixture, Partidos y Estadísticas** bajo el torneo elegido. Navegación principal arriba; no volver a una barra inferior que mezcle «Inicio / Torneos / Partidos / Equipos / Cuenta» sin contexto.
 - En el público, mantener las secciones deportivas actuales; el torneo se ve desde su cabecera y cada pestaña abre su contenido. El cuadro pertenece al recorrido de Partidos cuando corresponda. No trasladar Goleadores fuera de la estructura existente por experimentar con una nueva navegación.
+- Las copas comparten cabecera, selector, filas de partidos, fichas, tablas y listas deportivas. El formato define la agrupación, los cruces y las posiciones que llevan la marca verde de clasificación.
 - Una fila de pestañas puede desplazarse horizontalmente **dentro de sí**, sin ensanchar la página ni mostrar barra de scroll. Al tocar una pestaña parcialmente oculta, desplazar la fila hasta mostrarla completa. Con teclado, conservar selección, foco y relación con su panel.
 - Partido y equipo públicos abren un detalle claro y completo. Allí se oculta la cabecera del torneo que ocuparía espacio; al cerrar, se recuperan pestaña, filtros y posición de la lista. El retorno debe llevar al padre inmediato, no al inicio genérico.
 - En móvil se puede ocultar el indicador vertical del navegador en el portal público, pero nunca impedir el desplazamiento del contenido.
@@ -44,7 +45,7 @@ OneFootball, Sofascore, AiScore, Copa Fácil, TIMBO y elnine sirven como referen
 |---|---|
 | Estadísticas del organizador | Clasificación, Goleadores, Valla y Cuadro cuando exista. Si el formato lo exige: Grupos A/B, General, Cuartos y Finales dentro del apartado adecuado. |
 | Partido del organizador | Marcador como contexto; Eventos, Jugadores y Gestión sin poner todos los formularios uno debajo de otro. |
-| Partido público | Marcador y eventos públicos por tiempo; no añadir pestaña de jugadores por ahora. |
+| Partido público | Marcador con escudos y resumen de goles. Debajo, Eventos y Jugadores. El plantel va por equipo y dorsal, con sus goles y tarjetas del acta. Desde Partidos se abre el encuentro y dentro del encuentro el equipo. |
 | Equipo | Jugadores, personas/comisión y gestión en su contexto. Buena fe separa Jugadores y Publicación; los partidos citados se consultan en Equipo → Partidos. |
 | Clasificación mixta | Liguilla y Eliminación en subpestañas distintas. Una copa solo eliminatoria no muestra tabla de liga. |
 
@@ -53,7 +54,7 @@ Mostrar solo el panel seleccionado. No repetir el nombre de la subpestaña como 
 ## Fixture, Fechas y Jornadas
 
 - La organización debe poder crear Fechas y partidos a mano, o sortear una o dos ruedas con una acción que deje todas las Fechas y cruces listos, inicialmente sin horario. El sorteo no debe producir «rondas generadas» que obliguen luego a asignar manualmente cada ronda a una Fecha.
-- **Fecha y Jornada son conceptos distintos.** Una Fecha puede jugarse en más de una Jornada; mostrar ambas agrupaciones cuando el torneo lo necesite. Las rondas eliminatorias se nombran Cuartos, Semifinales, Final, etc., y no «Fecha X» cuando la fase ya tiene nombre.
+- Usar ambas agrupaciones cuando una Fecha deportiva pueda jugarse en más de una Jornada, como en Caacupé. En un calendario anunciado como el de Sanber, Partidos y Fixture comparten la numeración de Jornada y cada partido conserva su día efectivo. Las fases con nombre muestran Cuartos, Semifinales o Final.
 - Al programar el primer partido, ofrecer el mismo día/hora para todos, horarios consecutivos o programación independiente. Permitir editar y retirar datos donde el estado lo permita, con historial cuando la programación ya es pública.
 - Una Fecha muestra sus encuentros ordenados, con escudos y resultado u hora en el eje central. En su encabezado están **Ver partidos, Editar y Flyer** según estado. Abrir la Fecha conduce a sus partidos; abrir un cruce o partido conduce al detalle correcto.
 - «Libre», «Cancha 1», sede redundante y etiquetas internas no deben ocupar espacio cuando no agregan información. Lugar es el recinto; Cancha solo distingue superficies dentro de él.

@@ -254,6 +254,12 @@ export interface PublicRosterPlayer {
   redCards: number;
   customCards: Array<{label: string; color: string; count: number}>;
 }
+export interface PublicMatchPlayer {
+  side: 'home' | 'away';
+  name: string;
+  shirtNumber: number | null;
+  marks: Array<{kind: import('./match.ts').MatchEventKind; label: string; color?: string; count: number}>;
+}
 export const playerDraftSchema = z.object({
   givenNames: z.string().trim().min(2).max(120),
   familyNames: z.string().trim().min(2).max(120),

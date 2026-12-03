@@ -14,7 +14,7 @@ export async function publicTeamRoster(pool: DatabasePool, organizationId: strin
     LEFT JOIN player_publications pub ON pub.organization_id=pr.organization_id AND pub.registration_id=pr.id
     WHERE pr.organization_id=$1 AND pr.entry_id=$3 AND e.category_id=$2 AND e.status='active'
       AND (${publicPlayerName}) AND pr.reverted_at IS NULL
-    ORDER BY p.family_names,p.given_names,pr.id LIMIT 500`,[organizationId,categoryId,entryId]);
+    ORDER BY pr.shirt_number NULLS LAST,p.family_names,p.given_names,pr.id LIMIT 500`,[organizationId,categoryId,entryId]);
   const players = new Map<string,PublicRosterPlayer>(rows.map(row=>[row.id,{
     name:`${row.given_names} ${row.family_names}`,shirtNumber:row.shirt_number,goals:0,yellowCards:0,redCards:0,customCards:[],
   }]));

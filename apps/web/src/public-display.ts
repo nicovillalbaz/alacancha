@@ -1,0 +1,47 @@
+export type PublicDisplayTeam = {
+  name: string;
+  teamId?: string | null;
+  entryId?: string | null;
+  color?: string | null;
+  hasShield?: boolean;
+};
+
+export type PublicMatchListItem = {
+  detail: { kind: 'partido' | 'cruce'; id: string };
+  home: PublicDisplayTeam;
+  away: PublicDisplayTeam;
+  date?: string | null;
+  time?: string | null;
+  label?: string | null;
+  score?: string | null;
+  status?: 'official' | 'provisional';
+  shootout?: string;
+};
+
+export type PublicMatchSection = {
+  key: string | number;
+  title: string;
+  dateLabel?: string;
+  matches: PublicMatchListItem[];
+  selectDay?: number;
+};
+
+export type PublicStandingRow = {
+  key: string | number;
+  team: PublicDisplayTeam;
+  position: number | null;
+  emptyPosition?: string;
+  qualified?: boolean;
+  played?: number;
+  difference?: number;
+  points?: number;
+};
+
+export type PublicTeamListItem = {
+  key: string;
+  team: PublicDisplayTeam;
+  label?: string;
+  summary?: string;
+  total?: number | string;
+  rank?: number;
+};

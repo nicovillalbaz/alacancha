@@ -34,8 +34,8 @@ export function publicNavigationUrl(pathname: string, search: string, view: stri
   const suffix = query.toString();
   return `${pathname}${suffix ? `?${suffix}` : ''}`;
 }
-export function publicSectionHref(view: string) {
-  return publicNavigationUrl(location.pathname, '', view);
+export function publicSectionHref(view: string, detail: PublicDetail = null) {
+  return publicNavigationUrl(location.pathname, '', view, detail);
 }
 
 export function publicMeasurementUrl(canonical: string, current: URL) {

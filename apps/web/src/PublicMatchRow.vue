@@ -1,19 +1,66 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import SportTabs from './SportTabs.vue';
-import SportEventMark from './SportEventMark.vue';
-type Event = {id:string;kind:string;side:'home'|'away'|'unknown';period:string|null;minute:number|null;cardLabel:string|null;cardColor:string|null;name:string;relatedName:string|null};
-type Team = {name:string;id:string;color:string;hasShield:boolean};
-const props=defineProps<{match:{id:string;match_date:string;match_time:string;home_name:string;away_name:string;result:{status:'official'|'provisional';score:{home:number;away:number};shootout:{home:number;away:number};players:Array<{side:'home'|'away';name:string;shirtNumber:number|null}>;events:Event[]}|null};home:Team;away:Team;organizationId:string}>();
-const open=ref(false),tab=ref('events');
-const players=computed(()=>props.match.result?.players?.length?props.match.result.players:[...new Map((props.match.result?.events||[]).filter(event=>event.name!=='Jugador').map(event=>[`${event.side}:${event.name}`,{name:event.name,side:event.side,shirtNumber:null}])).values()]);
-const id=`public-match-${props.match.id}`;
-function initials(name:string){return name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase();}
-function eventName(event:Event){return event.cardLabel||({goal:'Gol',penalty:'Gol de penal',penalty_miss:'Penal errado',own_goal:'Autogol',yellow:'Amarilla',second_yellow:'Segunda amarilla',red:'Roja',custom_card:'Tarjeta',substitution:'Cambio',incident:'Incidencia',shootout_goal:'Penal convertido',shootout_miss:'Penal fallado'} as Record<string,string>)[event.kind]||'Evento';}
+import { computed } from 'vue';
+import type { PublicMatchListItem } from './public-display.ts';
+import { plainPublicClick, publicSectionHref } from './public-navigation.ts';
+import { announcedDate } from './announced-fixture.ts';
+import TeamCrest from './TeamCrest.vue';
+import PublicTeamLink from './PublicTeamLink.vue';
+import Icon from './Icon.vue';
+
+const props = defineProps<{ match: PublicMatchListItem; organizationId?: string; publicDraw?: boolean; showDate?: boolean; teamLinks?: boolean }>();
+const emit = defineEmits<{ open: []; openTeam: [entryId: string] }>();
+const href = computed(() => publicSectionHref('partidos',props.match.detail));
+const state = computed(() => props.match.status === 'official' ? 'Final' : props.match.status === 'provisional' ? 'Provisional'
+  : props.match.time || (props.match.date ? 'Hora por confirmar' : 'Fecha pendiente'));
+function activate(event: MouseEvent) {
+  if (!plainPublicClick(event)) return;
+  event.preventDefault();
+  emit('open');
+}
 </script>
+
 <template>
-  <div class="public-match">
-    <button type="button" class="public-match-open" :aria-expanded="open" :aria-controls="`${id}-detail`" @click="open=!open"><div class="public-match-main"><div class="public-match-team"><img v-if="home.hasShield" class="public-match-mark" :src="`/api/v1/public/organizations/${organizationId}/teams/${home.id}/shield`" :alt="`Escudo de ${home.name}`"><span v-else class="public-match-mark placeholder" :style="{background:home.color}">{{ initials(home.name) }}</span><strong>{{ home.name }}</strong></div><span class="public-match-score" :class="{final:match.result?.status==='official'}">{{ match.result?`${match.result.score.home} : ${match.result.score.away}`:match.match_time||'—' }}</span><div class="public-match-team"><img v-if="away.hasShield" class="public-match-mark" :src="`/api/v1/public/organizations/${organizationId}/teams/${away.id}/shield`" :alt="`Escudo de ${away.name}`"><span v-else class="public-match-mark placeholder" :style="{background:away.color}">{{ initials(away.name) }}</span><strong>{{ away.name }}</strong></div></div><div class="public-match-meta"><span>{{ match.result?.status==='official'?'Final':match.result?.status==='provisional'?'Provisional':match.match_date }}</span><span v-if="match.result&&(match.result.shootout.home||match.result.shootout.away)">Penales {{ match.result.shootout.home }} : {{ match.result.shootout.away }}</span><span class="public-match-detail-cue">{{ open?'Cerrar':'Ver partido' }}</span></div></button>
-    <div v-if="open" :id="`${id}-detail`" class="public-match-detail"><SportTabs v-model="tab" :tabs="[{key:'events',label:'Eventos',icon:'ball'},{key:'players',label:'Jugadores',icon:'users'}]" :id="id" /><section v-if="tab==='events'" :id="`${id}-events-panel`" role="tabpanel" :aria-labelledby="`${id}-events-tab`"><p v-if="!match.result?.events?.length" class="empty-list">Aún sin eventos públicos.</p><div v-for="event in match.result?.events||[]" :key="event.id" class="sport-event-row"><SportEventMark :kind="event.kind" :color="event.cardColor||undefined" /><div><strong>{{ event.name }}</strong><small>{{ eventName(event) }} · {{ event.side==='home'?home.name:event.side==='away'?away.name:'' }}<template v-if="event.period"> · {{ event.period }}</template><template v-if="event.minute!==null"> · {{ event.minute }} min</template><template v-if="event.relatedName"> · entra {{ event.relatedName }}</template></small></div></div></section><section v-else :id="`${id}-players-panel`" role="tabpanel" :aria-labelledby="`${id}-players-tab`"><p v-if="!players.length" class="empty-list">Sin jugadores publicados.</p><div v-for="player in players" :key="`${player.side}-${player.name}`" class="match-player-row"><span class="standing-team-dot" :style="{background:player.side==='home'?home.color:away.color}"></span><span>{{ player.shirtNumber!==null?`#${player.shirtNumber} · `:'' }}{{ player.name }} <small>· {{ player.side==='home'?home.name:away.name }}</small></span></div></section></div>
-  </div>
+  <component :is="teamLinks?'div':'a'" :href="teamLinks?undefined:href" class="public-match-row" :class="{'is-final':match.status==='official'}"
+    :data-match-list-id="match.detail.id" @click="activate">
+    <span class="match-row-meta">
+      <strong>{{ state }}</strong>
+      <time v-if="showDate && match.date" :datetime="match.date">{{ announcedDate(match.date) }}</time>
+      <small v-if="match.label">{{ match.label }}</small>
+    </span>
+    <template v-for="(team,index) in [match.home,match.away]" :key="index">
+      <component v-if="index===1" :is="teamLinks?'a':'span'" :href="teamLinks?href:undefined"
+        :aria-label="teamLinks?`Abrir partido: ${match.home.name} contra ${match.away.name}${match.score?`, ${match.score}`:''}`:undefined" class="match-row-score">
+        <b>{{ match.score || 'vs' }}</b>
+        <small v-if="match.shootout">Pen. {{ match.shootout }}</small>
+      </component>
+      <PublicTeamLink class="match-row-side" :class="{away:index===1}" :name="team.name" :entry-id="teamLinks?team.entryId:undefined" @open="emit('openTeam',$event)">
+        <TeamCrest size="sm" :name="team.name" :team-id="team.teamId ?? undefined" :organization-id="organizationId"
+          :public-draw="publicDraw" :color="team.color ?? undefined" :has-shield="team.hasShield" />
+        <strong>{{ team.name }}</strong>
+      </PublicTeamLink>
+    </template>
+    <Icon name="arrow" class="match-row-arrow" />
+  </component>
 </template>
+
+<style scoped>
+.public-match-row{display:grid;grid-template-columns:76px minmax(0,1fr) 60px minmax(0,1fr) 13px;gap:7px;align-items:center;min-height:74px;padding:8px 0;border-bottom:1px solid #e5ede8;color:#10252b;text-decoration:none;cursor:pointer}
+.public-match-row:hover,.public-match-row:focus-visible{background:#f4f9f6}
+.public-match-row:focus-visible{outline:3px solid #15a36c;outline-offset:-3px}
+.match-row-meta{display:grid;gap:4px;color:#4c665d;font-size:.66rem}
+.match-row-meta small,.match-row-meta time{font-size:.63rem;font-variant-numeric:tabular-nums}
+.match-row-side{display:flex;align-items:center;gap:6px;min-width:0;font-size:.77rem;line-height:1.25}
+.match-row-side strong{min-width:0;overflow-wrap:anywhere}
+.match-row-side.away{flex-direction:row-reverse;text-align:right}
+.match-row-score{display:grid;place-items:center;gap:2px;min-height:33px;padding:4px 2px;border-radius:6px;background:#e9f0ec;color:#173d34;font-size:.91rem;text-align:center;font-variant-numeric:tabular-nums;text-decoration:none}
+a.match-row-score{min-height:44px}
+.match-row-score small{font-size:.62rem}
+.is-final .match-row-score{background:#102d29;color:#fff}
+.match-row-arrow{width:13px;color:#719084}
+@media(max-width:480px){
+  .public-match-row{grid-template-columns:minmax(0,1fr) 50px minmax(0,1fr);row-gap:6px;min-height:76px}
+  .match-row-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+  .match-row-side .team-crest{width:28px;height:28px}
+  .match-row-arrow{display:none}
+}
+</style>
