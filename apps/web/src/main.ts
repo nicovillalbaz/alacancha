@@ -1,5 +1,6 @@
 import { isFixtureOverview,isPublicRoute,routeFromUrl } from './client-route.ts';
 import { startFixtureReads, type FixtureStart } from './fixture-start.ts';
+import { primePublicReads } from './public-start.ts';
 import '../../../packages/ui/src/styles.css';
 
 const root = document.getElementById('app')!;
@@ -77,6 +78,7 @@ function showCurrentArea() {
     });
     openingObserver.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-public-ready', 'role'] });
   } else finishPublicOpening();
+  if (area === 'public') primePublicReads(root);
 
   // The browser can read the direct fixture while the organizer entry downloads.
   startingFixture = isFixtureOverview(route) ? startFixtureReads(route) : undefined;

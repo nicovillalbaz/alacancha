@@ -9,6 +9,7 @@ import {closeOwnDetail,moveWithinApp,skipDiscardedEntry} from '../apps/web/src/n
 import {invalidatePanelMutation} from '../apps/web/src/panel-mutations.ts';
 import {organizerReads} from '../apps/web/src/view-reads.ts';
 import {resolveAnnouncedPair} from '../apps/web/src/announced-fixture.ts';
+import {primePublicReads,publicApi} from '../apps/web/src/public-start.ts';
 
 test('un enlace a un cruce conserva el partido cuando cambia el orden de su jornada',()=>{
   const first={homeEntryId:'first',awayEntryId:'second'};
@@ -30,6 +31,29 @@ test('las lecturas públicas comparten la solicitud en curso y se renuevan con e
   assert.deepEqual(await read('/cup/competition','2'),{value:2});
   assert.equal(fetchMock.mock.callCount(),2);
   assert.equal(fetchMock.mock.calls[0].arguments[1]?.credentials,'omit');
+});
+
+test('el arranque adelanta la consulta correcta y la vista la consume una sola vez', async t => {
+  const original = { location: globalThis.location, window: globalThis.window };
+  const path = '/public/organizations/org/draws?torneo=copa&vista=resumen';
+  const fetchMock = t.mock.method(globalThis,'fetch', async () => Response.json({loaded:true}));
+  try {
+    Object.assign(globalThis,{
+      window:{setTimeout:()=>0},
+      location:new URL('https://example.test/copa?partido=G01'),
+    });
+    const root={dataset:{publicPath:'/copa',publicTournamentId:'copa',publicOrganizationId:'org',publicPosition:'1'}} as unknown as HTMLElement;
+    primePublicReads(root);
+    assert.equal(fetchMock.mock.callCount(),1);
+    assert.deepEqual(await publicApi(path),{loaded:true});
+    assert.equal(fetchMock.mock.calls[0].arguments[0],`/api/v1${path}`);
+    assert.equal(fetchMock.mock.calls[0].arguments[1]?.credentials,'omit');
+    assert.equal(fetchMock.mock.callCount(),1);
+    primePublicReads(root);
+    Object.assign(globalThis,{location:new URL('https://example.test/copa?vista=equipos')});
+    await publicApi(path);
+    assert.equal(fetchMock.mock.callCount(),3);
+  } finally { Object.assign(globalThis,original); }
 });
 
 test('el panel comparte la consulta al volver atrás y descarta datos tras guardar o cambiar de sesión', async () => {

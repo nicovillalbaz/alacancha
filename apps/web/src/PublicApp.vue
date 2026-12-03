@@ -11,6 +11,7 @@ import {measurePublicNavigation,readPublicNavigation,setPublicSectionBase} from 
 import {recordFanView} from './public-visits.ts';
 import {publicPositionView,type PublicFixtureDay,type PublicPortalTournament} from './public-reads.ts';
 import {publicCatalogReads} from './view-reads.ts';
+import {publicApi as api, PublicRequestError as RequestError} from './public-start.ts';
 
 const loadFanPortal = () => import('./FanPortal.vue');
 const FanPortal = lazyScreen(loadFanPortal);
@@ -21,7 +22,6 @@ interface PublicCatalogItem {id:string;name:string;public_slug:string|null;organ
 interface PublicOrganizationItem {id:string;name:string;public_slug:string;has_logo:boolean;tournament_count:number;single_tournament_id:string|null;single_tournament_slug:string|null;single_tournament_position?:boolean}
 interface PublicOrganization {id:string;name:string;accent:string;logo_id:string|null;public_slug:string}
 
-class RequestError extends Error { constructor(message: string, public code = '', public status = 0) { super(message); } }
 function routeFromLocation(){
   return routeFromUrl(location.pathname,location.hash,document.getElementById('app')?.dataset);
 }
@@ -67,19 +67,6 @@ function go(path: string, preferredAlias = '') {
 }
 function openPublicOrganization(id:string){const item=publicOrganizations.value.find(row=>row.id===id);go(item?.tournament_count===1&&item.single_tournament_id?`publico/${id}/${item.single_tournament_id}`:`publico/${id}`,item?.single_tournament_slug||'');}
 
-async function api<T>(path:string):Promise<T>{
-  const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),12000);
-  try{
-    const response=await fetch(`/api/v1${path}`,{credentials:'omit',signal:controller.signal});
-    const data=await response.json();
-    if(!response.ok)throw new RequestError(data.message||'No se pudo abrir esta pantalla.',data.code,response.status);
-    return data;
-  }catch(cause){
-    if(cause instanceof RequestError)throw cause;
-    throw new RequestError('No hay respuesta del servidor. Podés volver a intentar.','NETWORK_ERROR');
-  }finally{clearTimeout(timeout);}
-}
 function publicCatalogRead<T>(group: string,path: string) {
   return publicCatalogReads.read<T>(group,path,()=>api<T>(path));
 }
