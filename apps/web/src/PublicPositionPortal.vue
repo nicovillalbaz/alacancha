@@ -4,19 +4,20 @@ import type {PositionCompetition,PositionResult} from '@torneos/shared';
 import SportTabs from './SportTabs.vue';
 import Icon from './Icon.vue';
 import PublicImage from './PublicImage.vue';
-import PublicTeamRoster from './PublicTeamRoster.vue';
 import PublicTeamTabs from './PublicTeamTabs.vue';
-import PublicTeamStats from './PublicTeamStats.vue';
-import PublicTeamMatches from './PublicTeamMatches.vue';
 import PublicTeamLink from './PublicTeamLink.vue';
-import PublicScoreGoals from './PublicScoreGoals.vue';
 import TeamCrest from './TeamCrest.vue';
 import {closePublicDetail,pushPublicNavigation,readPublicNavigation,publicSectionHref,matchRowClicked,type TeamMatch} from './public-navigation.ts';
 import {trackPublicListScroll} from './match-list-navigation.ts';
 import {recordFanView} from './public-visits.ts';
+import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,publicPositionView,type PublicPositionView} from './public-reads.ts';
 
 const PublicMatchTimeline=defineAsyncComponent(()=>import('./PublicMatchTimeline.vue'));
+const PublicTeamRoster=lazyScreen(()=>import('./PublicTeamRoster.vue'));
+const PublicTeamStats=lazyScreen(()=>import('./PublicTeamStats.vue'));
+const PublicTeamMatches=lazyScreen(()=>import('./PublicTeamMatches.vue'));
+const PublicScoreGoals=defineAsyncComponent(()=>import('./PublicScoreGoals.vue'));
 
 type Slot={slot_code:string;entry_id:string|null;team_id:string|null;team_name:string|null;color:string|null;has_shield:boolean};
 type Team={entry_id:string;team_id:string;team_name:string;color:string|null;has_shield:boolean};

@@ -1,7 +1,6 @@
 import { isFixtureOverview,isPublicRoute,routeFromUrl } from './client-route.ts';
 import { startFixtureReads, type FixtureStart } from './fixture-start.ts';
 import { primePublicReads } from './public-start.ts';
-import '../../../packages/ui/src/styles.css';
 
 const root = document.getElementById('app')!;
 const opening = document.getElementById('public-opening');
@@ -21,6 +20,7 @@ const loadArea = {
   public: () => import('./public-entry.ts'),
   panel: () => import('./panel-entry.ts'),
 };
+const loadStyles = () => import('../../../packages/ui/src/styles.css');
 let currentArea: 'public'|'panel'|undefined;
 let areaEpoch=0;
 let unmount: (() => void)|undefined;
@@ -80,16 +80,17 @@ function showCurrentArea() {
   } else finishPublicOpening();
   if (area === 'public') primePublicReads(root);
 
+  const styles = loadStyles();
   // The browser can read the direct fixture while the organizer entry downloads.
   startingFixture = isFixtureOverview(route) ? startFixtureReads(route) : undefined;
   if (startingFixture) {
     const opening = startingFixture.opening;
     const isCurrent = () => epoch === areaEpoch && routeFromUrl(location.pathname,location.hash,root.dataset) === route;
-    void Promise.all([opening,import('./fixture-opening-view.ts')]).then(([data, view]) => {
+    void Promise.all([opening,import('./fixture-opening-view.ts'),styles]).then(([data, view]) => {
       if (data && isCurrent()) closeFixtureOpening = view.showFixtureOpening(root,data,isCurrent);
     }).catch(() => undefined);
   }
-  void loadArea[area]().then(({mount}) => {
+  void Promise.all([loadArea[area](),styles]).then(([{mount}]) => {
     if (epoch !== areaEpoch) return;
     const fixture = startingFixture;
     startingFixture = undefined;

@@ -6,20 +6,21 @@ import Icon from './Icon.vue';
 import PublicImage from './PublicImage.vue';
 import SportTabs from './SportTabs.vue';
 import TeamCrest from './TeamCrest.vue';
-import PublicTeamRoster from './PublicTeamRoster.vue';
 import PublicTeamTabs from './PublicTeamTabs.vue';
-import PublicTeamStats from './PublicTeamStats.vue';
-import PublicTeamMatches from './PublicTeamMatches.vue';
 import PublicTeamLink from './PublicTeamLink.vue';
-import PublicScoreGoals from './PublicScoreGoals.vue';
 import AnnouncedFixtureMatches from './AnnouncedFixtureMatches.vue';
 import {closePublicDetail,pushPublicNavigation,readPublicNavigation,publicSectionHref,matchRowClicked,type TeamMatch} from './public-navigation.ts';
 import {trackPublicListScroll} from './match-list-navigation.ts';
 import {recordFanView} from './public-visits.ts';
+import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,type PublicFixtureDay,type PublicFixtureMatchSummary,type PublicPortalTournament} from './public-reads.ts';
 
 const BracketView=defineAsyncComponent(()=>import('./BracketView.vue'));
 const PublicMatchTimeline=defineAsyncComponent(()=>import('./PublicMatchTimeline.vue'));
+const PublicTeamRoster=lazyScreen(()=>import('./PublicTeamRoster.vue'));
+const PublicTeamStats=lazyScreen(()=>import('./PublicTeamStats.vue'));
+const PublicTeamMatches=lazyScreen(()=>import('./PublicTeamMatches.vue'));
+const PublicScoreGoals=defineAsyncComponent(()=>import('./PublicScoreGoals.vue'));
 
 type FanEvent={id:string;kind:string;side:'home'|'away'|'unknown';period:string|null;minute:number|null;cardLabel:string|null;cardColor:string|null;name:string;relatedName:string|null};
 type FanMatch=PublicFixtureMatchSummary;

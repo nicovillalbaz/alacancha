@@ -30,22 +30,31 @@ const escapeXml = escapeHtml;
 const typeFor = (path: string) => path.endsWith('.js') ? 'text/javascript; charset=utf-8' : path.endsWith('.css') ? 'text/css; charset=utf-8' : path.endsWith('.webp') ? 'image/webp' : path.endsWith('.png') ? 'image/png' : path.endsWith('.svg') ? 'image/svg+xml' : path.endsWith('.webmanifest') ? 'application/manifest+json' : 'application/octet-stream';
 const cupPath = (page: Page) => page.tournament_slug ? `/${page.tournament_slug}` : `/${page.public_slug}/${page.tournament_id}`;
 type ManifestEntry = { file: string; imports?: string[] };
-async function preloadPublicModules(dist: string, tournament?: Page) {
+type BuildManifest = Record<string, ManifestEntry>;
+async function readBuildManifest(dist: string): Promise<BuildManifest> {
   try {
-    const manifest = JSON.parse(await readFile(resolve(dist, '.vite/manifest.json'), 'utf8')) as Record<string, ManifestEntry>;
-    const assets = new Set<string>();
-    function add(key: string) {
-      const entry = manifest[key];
-      if (!entry || !/^assets\/[a-zA-Z0-9._-]+\.js$/.test(entry.file) || assets.has(entry.file)) return;
-      assets.add(entry.file);
-      for (const dependency of entry.imports || []) add(dependency);
-    }
-    add('src/public-entry.ts');
-    if (tournament) add(tournament.position ? 'src/PublicPositionPortal.vue' : 'src/FanPortal.vue');
-    return [...assets].map(asset => `<link rel="modulepreload" crossorigin href="/${asset}">`).join('');
+    return JSON.parse(await readFile(resolve(dist, '.vite/manifest.json'), 'utf8'));
   } catch {
-    return '';
+    return {};
   }
+}
+
+function startupAssets(manifest: BuildManifest, publicPage: boolean, tournament: Page | undefined, hasCriticalStyles: boolean) {
+  const style = manifest['../../packages/ui/src/styles.css']?.file;
+  const styleLink = style && /^assets\/[a-zA-Z0-9._-]+\.css$/.test(style)
+    ? hasCriticalStyles ? `<link rel="preload" as="style" href="/${style}">` : `<link rel="stylesheet" href="/${style}">`
+    : '';
+  if (!publicPage) return styleLink;
+  const assets = new Set<string>();
+  function add(key: string) {
+    const entry = manifest[key];
+    if (!entry || !/^assets\/[a-zA-Z0-9._-]+\.js$/.test(entry.file) || assets.has(entry.file)) return;
+    assets.add(entry.file);
+    for (const dependency of entry.imports || []) add(dependency);
+  }
+  add('src/public-entry.ts');
+  if (tournament) add(tournament.position ? 'src/PublicPositionPortal.vue' : 'src/FanPortal.vue');
+  return styleLink + [...assets].map(asset => `<link rel="modulepreload" crossorigin href="/${asset}">`).join('');
 }
 function sectionsFor(page: Page): PublicSection[] {
   if (page.position || page.announced_categories?.length || (!page.official && !page.preview)) return ['partidos','fixture','clasificacion','goleadores','valla','equipos'];
@@ -136,20 +145,24 @@ export function registerPublicWebRoutes(app: FastifyInstance, pool: DatabasePool
     ] : [];
     const preloadedBadges = badges.filter(Boolean).map(src => `<link rel="preload" fetchpriority="low" as="image" href="${escapeHtml(`${src}?size=128`)}">`).join('');
     const canReadOpeningMatches = tournament && !directDetail && (!requestedSection || requestedSection === 'partidos');
-    const [modules, openingMatches] = await Promise.all([
-      publicPage ? preloadPublicModules(webDist, tournament) : '',
+    const hasOpening = publicPage && path !== '/index.html' && !directDetail && (!tournament || canReadOpeningMatches);
+    const [manifest, openingStyle, openingMatches] = await Promise.all([
+      readBuildManifest(webDist),
+      hasOpening ? readFile(resolve(webDist, 'public-opening.css'), 'utf8').catch(() => '') : '',
       canReadOpeningMatches ? publicOpeningMatches(pool, tournament, cupPath(tournament)).catch(error => {
         request.log.warn({ err: error }, 'No se pudo preparar el inicio público');
         return [];
       }) : [],
     ]);
-    shell = shell.replace(/<title>[^<]*<\/title>/, '').replace(/<meta name="description"[^>]*>/, '').replace('</head>', `${meta}${modules}${preloadedBadges}${analytics}</head>`);
+    const initialStyle = openingStyle ? `<style id="public-opening-style">${openingStyle}</style>` : '';
+    const assets = startupAssets(manifest, publicPage, tournament, !!openingStyle);
+    shell = shell.replace(/<title>[^<]*<\/title>/, '').replace(/<meta name="description"[^>]*>/, '')
+      .replace('</head>', () => `${meta}${initialStyle}${assets}${preloadedBadges}${analytics}</head>`);
     const publicData = tournament
       ? ` data-public-tournament-id="${tournament.tournament_id}"${tournament.official&&!tournament.position?' data-public-fixture="1"':''}${!tournament.position&&tournament.announced_categories?.length?` data-public-announced-categories="${escapeHtml(tournament.announced_categories.join(','))}"`:''}`
       : '';
     const drawHint = tournament?.position ? ' data-public-position="1"' : tournament && !organizationPages.some(page=>page.position) ? ' data-public-draws="0"' : '';
     if (publicPage) {
-      const hasOpening = path !== '/index.html' && !directDetail && (!tournament || canReadOpeningMatches);
       const heading = segments.length===0 ? 'Organizaciones' : name;
       const links = children.map(child => `<a href="${escapeHtml(child.url)}"${!tournament ? ' data-opening-row' : ''}>${escapeHtml(child.name)}</a>`).join('');
       const games = openingMatches.map(match => {
