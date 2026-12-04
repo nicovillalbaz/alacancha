@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,type PublicFixtureDay,type PublicFixtureMatchDetail,type PublicFixtureMatchSummary,type PublicPortalTournament} from './public-reads.ts';
 import './public-tournament.css';
-import {placesQualify,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
+import {placesQualify,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicStandingTotals,type PublicTeamListItem} from './public-display.ts';
 
 const BracketView=defineAsyncComponent(()=>import('./BracketView.vue'));
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
@@ -26,7 +26,7 @@ type FanMatch=PublicFixtureMatchSummary;
 type FanDay=PublicFixtureDay;
 type FanTeam={id:string;entry_id:string;name:string;color:string;has_shield:boolean;category_id:string};
 type FanBracket={phase_id:string;category_id:string;repechage?:boolean;slots:Array<{stage:number;slot:number;home:string;away:string;twoLegs?:boolean;homeScore?:number|null;awayScore?:number|null;scoreLabel?:string|null;winnerSide?:'home'|'away'|null;resolution?:'aggregate'|'match_points_penalties'|'match_points_third';matchId?:string|null;matchIds?:{first:string|null;second:string|null;third:string|null};legs?:Array<{label:string;home:number;away:number;matchId?:string|null}>;shootout?:{home:number;away:number}|null}>};
-type FanStats={available:boolean;phaseMode?:string|null;tables?:Array<{groupNo:number|null;rows:Array<{position:number;unresolved:boolean;entryId:string;teamName:string;played:number;wins:number;draws:number;losses:number;points:number;goalsFor:number;goalsAgainst:number;goalDifference:number}>}>;scorers?:Array<{name:string;entryId?:string;teamName:string;goals:number}>;defense?:Array<{entryId:string;teamName:string;played:number;goalsFor:number;goalsAgainst:number}>;rosters?:Array<{entryId:string;players:Array<{name:string;goals:number;yellowCards:number;redCards:number}>}>};
+type FanStats={available:boolean;phaseMode?:string|null;tables?:Array<{groupNo:number|null;rows:Array<PublicStandingTotals&{position:number;unresolved:boolean;entryId:string;teamName:string}>}>;scorers?:Array<{name:string;entryId?:string;teamName:string;goals:number}>;defense?:Array<{entryId:string;teamName:string;played:number;goalsFor:number;goalsAgainst:number}>;rosters?:Array<{entryId:string;players:Array<{name:string;goals:number;yellowCards:number;redCards:number}>}>};
 type CatalogItem={id:string;name:string;organization_id:string;organization_name:string};
 type FanTournament=PublicPortalTournament;
 const props=defineProps<{catalog:CatalogItem[];organization:{id:string;name:string;logo_id?:string|null}|null;selectedTournamentId:string;tournaments:FanTournament[];fixture:FanDay[];announcedFixtures:Record<string,AnnouncedFixture>;teams:FanTeam[];resultsRevision:number;loading:boolean;error:string}>();
@@ -300,8 +300,9 @@ const selectedMatchView=computed(()=>{
     };
   }
 });
+const startingTotals:PublicStandingTotals={played:0,wins:0,draws:0,losses:0,goalsFor:0,goalsAgainst:0,goalDifference:0,points:0};
 const scheduledStandingRows=computed<PublicStandingRow[]>(()=>announcedStandings.value.map(item=>({
-  key:item.entry_id,team:plannedTeam(item.entry_id),position:null,played:0,difference:0,points:0,
+  key:item.entry_id,team:plannedTeam(item.entry_id),position:null,totals:startingTotals,
 })));
 function qualificationCutoff(groupNo:number|null){
   const rule=category.value?.rules?.qualification;
@@ -317,7 +318,7 @@ const standingTables=computed(()=>(stats.value?.tables||[]).map(table=>{
   const rows:PublicStandingRow[]=table.rows.map(row=>({
     key:row.entryId,team:displayTeam(teamMention(row.entryId),row.teamName),position:hasResults?row.position:null,
     shared:hasResults&&row.unresolved,qualified:hasResults&&placesQualify(row.position,tiedCounts.get(row.position)??1,position=>position<=cutoff),
-    played:row.played,difference:row.goalDifference,points:row.points,
+    totals:row,
   }));
   return {...table,rows};
 }));

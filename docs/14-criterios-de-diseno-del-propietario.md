@@ -80,7 +80,7 @@ Mostrar solo el panel seleccionado. No repetir el nombre de la subpestaña como 
 
 ## Tablas y estadísticas
 
-- La clasificación se lee como tabla: puesto, escudo, equipo, PJ, diferencia o goles pertinentes y puntos, con números alineados. Si hay grupos, cada grupo conserva su tabla propia y un encabezado claro; no mezclar todas las filas en una sola lista continua.
+- La clasificación pública muestra puesto, escudo, equipo, PJ, V, E, D, GF, GC, DG y Pts con cifras alineadas. En tablas estrechas, V, E, D, GF y GC se leen debajo del equipo. PJ, DG y Pts conservan su columna. Cada grupo conserva su tabla propia y su encabezado.
 - La tabla general y las etapas eliminatorias o finales se separan con pestañas o vistas propias. Una tabla sin partidos puede mostrar equipos y cero sin inventar un orden decidido por criterios aún no definidos.
 - Goleadores muestra puesto, nombre autorizado, equipo y goles; Valla menos vencida muestra equipo, partidos y goles recibidos. Ambas consideran partidos oficiales de eliminación cuando el reglamento lo indica. Los penales de tanda no se cuentan como goles.
 - El cuadro se puede recorrer en móvil sin comprimir nombres o ensanchar toda la página. Un cruce con partido publicado se abre al tocarlo.

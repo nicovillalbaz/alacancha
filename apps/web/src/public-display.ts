@@ -1,3 +1,5 @@
+import type { StandingTotals } from '@torneos/shared';
+
 export type PublicDisplayTeam = {
   name: string;
   teamId?: string | null;
@@ -26,6 +28,9 @@ export type PublicMatchSection = {
   selectDay?: number;
 };
 
+export type PublicStandingTotals = Pick<StandingTotals,
+  'played' | 'wins' | 'draws' | 'losses' | 'goalsFor' | 'goalsAgainst' | 'goalDifference' | 'points'>;
+
 export type PublicStandingRow = {
   key: string | number;
   team: PublicDisplayTeam;
@@ -33,9 +38,7 @@ export type PublicStandingRow = {
   emptyPosition?: string;
   shared?: boolean;
   qualified?: boolean;
-  played?: number;
-  difference?: number;
-  points?: number;
+  totals?: PublicStandingTotals;
 };
 
 export type PublicTeamListItem = {
