@@ -10,7 +10,22 @@ import {invalidatePanelMutation} from '../apps/web/src/panel-mutations.ts';
 import {organizerReads} from '../apps/web/src/view-reads.ts';
 import {resolveAnnouncedPair} from '../apps/web/src/announced-fixture.ts';
 import {primePublicReads,publicApi} from '../apps/web/src/public-start.ts';
-import {placesQualify} from '../apps/web/src/public-display.ts';
+import {placesQualify,publicTeamRecord} from '../apps/web/src/public-display.ts';
+
+test('la ficha resume el registro de un equipo como local y visitante cuando no hay tabla',()=>{
+  const matches=[
+    {homeId:'equipo',awayId:'rival-a',homeGoals:3,awayGoals:1},
+    {homeId:'rival-b',awayId:'equipo',homeGoals:2,awayGoals:2},
+    {homeId:'rival-c',awayId:'equipo',homeGoals:4,awayGoals:0},
+    {homeId:'rival-a',awayId:'rival-b',homeGoals:5,awayGoals:1},
+  ];
+  assert.deepEqual(publicTeamRecord('equipo',matches),{
+    played:3,wins:1,draws:1,losses:1,goalsFor:5,goalsAgainst:7,goalDifference:-2,
+  });
+  assert.deepEqual(publicTeamRecord('otro-equipo',matches),{
+    played:0,wins:0,draws:0,losses:0,goalsFor:0,goalsAgainst:0,goalDifference:0,
+  });
+});
 
 test('un empate se marca cuando todos sus puestos quedan en zona de clasificación',()=>{
   assert.equal(placesQualify(3,6,position=>position<=8),true);

@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,publicPositionView,type PublicFixtureMatchDetail,type PublicPositionView} from './public-reads.ts';
 import './public-tournament.css';
-import {placesQualify,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
+import {placesQualify,publicTeamRecord,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
 
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
 const PublicTeamRoster=lazyScreen(()=>import('./PublicTeamRoster.vue'));
@@ -145,31 +145,31 @@ const teamStanding=computed(()=>{
   const competition=sections.value.clasificacion?.data.competition;
   const id=selectedTeam.value?.entry_id;
   if(!id||!competition?.official.groups)return undefined;
-  const rank=(table:PositionCompetition['groupA'])=>table.groups.find(row=>row.teamIds.includes(id));
-  const final=competition.official.quadrangular&&competition.final?rank(competition.final):undefined;
-  if(final)return {row:final,phase:'quadrangular',group:undefined,label:'Finales'} as const;
-  const groupA=rank(competition.groupA),groupB=rank(competition.groupB);
-  if(groupA)return {row:groupA,phase:'groups',group:'A',label:'Grupo A'} as const;
-  if(groupB)return {row:groupB,phase:'groups',group:'B',label:'Grupo B'} as const;
-  const general=rank(competition.general);
-  if(general)return {row:general,phase:'general',group:undefined,label:'Tabla general'} as const;
+  const standing=(table:PositionCompetition['final'])=>{
+    const row=table?.groups.find(row=>row.teamIds.includes(id));
+    const totals=table?.totals.find(row=>row.teamId===id);
+    if(row&&totals)return {row,totals};
+  };
+  const final=competition.official.quadrangular?standing(competition.final):undefined;
+  if(final)return {...final,phase:'quadrangular',group:undefined,label:'Finales'} as const;
+  const groupA=standing(competition.groupA),groupB=standing(competition.groupB);
+  if(groupA)return {...groupA,phase:'groups',group:'A',label:'Grupo A'} as const;
+  if(groupB)return {...groupB,phase:'groups',group:'B',label:'Grupo B'} as const;
+  const general=standing(competition.general);
+  if(general)return {...general,phase:'general',group:undefined,label:'Tabla general'} as const;
 });
 const teamPosition=computed(()=>{
   const position=teamStanding.value;
   if(position)return `${position.row.position}.º${position.row.unresolved?' (empate)':''} · ${position.label}`;
 });
-const teamGoals=computed(()=>{
+const teamRecord=computed(()=>{
   const id=selectedTeam.value?.entry_id, data=sections.value.clasificacion?.data;
   if(!id||!data)return undefined;
-  const total={goalsFor:0,goalsAgainst:0};
-  function count(homeId:string|null,awayId:string|null,home:number,away:number){
-    if(homeId===id){total.goalsFor+=home;total.goalsAgainst+=away;}
-    if(awayId===id){total.goalsFor+=away;total.goalsAgainst+=home;}
-  }
-  for(const match of data.results||[])count(match.homeEntryId,match.awayEntryId,match.homeGoals,match.awayGoals);
   const extra=data.titleExtra;
-  if(extra?.score)count(extra.homeEntryId,extra.awayEntryId,extra.score.home,extra.score.away);
-  return total;
+  return publicTeamRecord(id,[
+    ...(data.results||[]).map(match=>({homeId:match.homeEntryId,awayId:match.awayEntryId,homeGoals:match.homeGoals,awayGoals:match.awayGoals})),
+    ...(extra?.score?[{homeId:extra.homeEntryId,awayId:extra.awayEntryId,homeGoals:extra.score.home,awayGoals:extra.score.away}]:[]),
+  ]);
 });
 function openStatsSection(section:'clasificacion'|'goleadores'){
   if(section==='clasificacion'){
@@ -446,7 +446,16 @@ onUnmounted(()=>window.removeEventListener('popstate',restorePublicLocation));
       @back="closeDetail" @open-team="openTeamEntry" @retry="matchFailed?matchRetry++:competitionRetry++" />
     <section v-else-if="selectedTeam">
       <PublicTeamHeader :team="displayTeam(selectedTeam)" :organization-id="organization?.id" public-draw @back="closeDetail" />
-      <PublicTeamTabs v-model="teamTab"><template #players><PublicTeamRoster v-if="organization&&current" :path="`/organizations/${organization.id}/draws/${current.category_id}/teams/${selectedTeam.entry_id}/players`" :revision="`${scope}:${resultsRevision}`" /></template><template #matches><PublicTeamMatches :matches="teamMatches" :loading="competitionLoading" :error="error" @open="openMatch($event.id)" @open-team="openTeamEntry" @retry="competitionRetry++" /></template><template #statistics><PublicTeamStats :position="teamPosition" :goals="teamGoals" :scorers="teamTopScorers" :standings-href="publicSectionHref('clasificacion')" has-scorers-table :loading="competitionLoading" :error="error" @navigate="openStatsSection" @retry="competitionRetry++" /></template></PublicTeamTabs></section>
+      <PublicTeamTabs v-model="teamTab">
+        <template #players><PublicTeamRoster v-if="organization&&current" :path="`/organizations/${organization.id}/draws/${current.category_id}/teams/${selectedTeam.entry_id}/players`" :revision="`${scope}:${resultsRevision}`" /></template>
+        <template #matches><PublicTeamMatches :matches="teamMatches" :loading="competitionLoading" :error="error" @open="openMatch($event.id)" @open-team="openTeamEntry" @retry="competitionRetry++" /></template>
+        <template #statistics>
+          <PublicTeamStats :position="teamPosition" :totals="teamStanding?.totals ?? teamRecord" :tournament-goals="teamRecord"
+            :scorers="teamTopScorers" :standings-href="publicSectionHref('clasificacion')" has-scorers-table
+            :loading="competitionLoading" :error="error" @navigate="openStatsSection" @retry="competitionRetry++" />
+        </template>
+      </PublicTeamTabs>
+    </section>
   </div>
 </template>
 

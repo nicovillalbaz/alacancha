@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,type PublicFixtureDay,type PublicFixtureMatchDetail,type PublicFixtureMatchSummary,type PublicPortalTournament} from './public-reads.ts';
 import './public-tournament.css';
-import {placesQualify,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicStandingTotals,type PublicTeamListItem} from './public-display.ts';
+import {placesQualify,publicTeamRecord,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicStandingTotals,type PublicTeamListItem} from './public-display.ts';
 
 const BracketView=defineAsyncComponent(()=>import('./BracketView.vue'));
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
@@ -207,27 +207,30 @@ function team(id:string){return teamsById.value.get(id);}
 const teamsByEntry=computed(()=>new Map(categoryTeams.value.map(item=>[item.entry_id,item])));
 function teamMention(entryId:string|undefined){return entryId?teamsByEntry.value.get(entryId):undefined;}
 const teamTopScorers=computed(()=>(stats.value?.scorers||[]).filter(row=>row.entryId===selectedTeam.value?.entry_id).slice(0,3));
-const teamPosition=computed(()=>{
-  if(!selectedTeam.value||!tabs.value.some(item=>item.key==='standings'))return undefined;
+const teamStanding=computed(()=>{
+  const entryId=selectedTeam.value?.entry_id;
+  if(!entryId)return;
   for(const table of stats.value?.tables||[]){
-    const row=table.rows.find(item=>item.entryId===selectedTeam.value?.entry_id);
-    if(!row||!table.rows.some(item=>item.played>0))continue;
-    const place=`${row.position}.º${row.unresolved?' (empate)':''}`;
-    return table.groupNo===null?place:`${place} · Grupo ${table.groupNo}`;
+    const row=table.rows.find(item=>item.entryId===entryId);
+    if(row)return {row,groupNo:table.groupNo,hasResults:table.rows.some(item=>item.played>0)};
   }
 });
-const teamGoals=computed(()=>{
-  if(!selectedTeam.value)return undefined;
-  const record=stats.value?.defense?.find(row=>row.entryId===selectedTeam.value?.entry_id);
-  if(record)return record;
-  const total={goalsFor:0,goalsAgainst:0};
-  for(const day of days.value)for(const match of day.matches){
-    if(match.result?.status!=='official')continue;
-    if(match.home_team_id===selectedTeam.value.id){total.goalsFor+=match.result.score.home;total.goalsAgainst+=match.result.score.away;}
-    if(match.away_team_id===selectedTeam.value.id){total.goalsFor+=match.result.score.away;total.goalsAgainst+=match.result.score.home;}
-  }
-  return total;
+const teamPosition=computed(()=>{
+  const standing=teamStanding.value;
+  if(!standing?.hasResults||!tabs.value.some(item=>item.key==='standings'))return;
+  const {row,groupNo}=standing;
+  const place=`${row.position}.º${row.unresolved?' (empate)':''}`;
+  return groupNo===null?place:`${place} · Grupo ${groupNo}`;
 });
+const teamRecord=computed(()=>{
+  if(!selectedTeam.value)return;
+  const results=days.value.flatMap(day=>day.matches.flatMap(match=>match.result?.status==='official'?[{
+    homeId:match.home_team_id,awayId:match.away_team_id,homeGoals:match.result.score.home,awayGoals:match.result.score.away,
+  }]:[]));
+  return publicTeamRecord(selectedTeam.value.id,results);
+});
+const teamTotals=computed(()=>teamStanding.value?.row??(announcedMode.value?startingTotals:teamRecord.value));
+const teamGoals=computed(()=>stats.value?.defense?.find(row=>row.entryId===selectedTeam.value?.entry_id)??teamRecord.value);
 const standingsHref=computed(()=>tabs.value.some(item=>item.key==='standings')?publicSectionHref('clasificacion'):undefined);
 function openStatsSection(section:'clasificacion'|'goleadores'){
   const target=viewToTab[section];
@@ -419,7 +422,15 @@ watch(() => [currentTournament.value?.id, tab.value, props.loading, props.error]
         :loading="matchLoading && !matchDetail" :failed="matchError" @back="closeDetail" @open-team="openTeamEntry" @retry="matchRetry++" />
       <template v-else-if="selectedTeam">
         <PublicTeamHeader :team="displayTeam(selectedTeam)" :organization-id="organization?.id" @back="closeDetail" />
-        <PublicTeamTabs v-model="teamTab"><template #players><PublicTeamRoster v-if="organization" :path="`/organizations/${organization.id}/categories/${selectedTeam.category_id}/teams/${selectedTeam.entry_id}/players`" :revision="resultsRevision" /></template><template #matches><PublicTeamMatches :matches="teamMatches" @open="openTeamMatch" @open-team="openTeamEntry" /></template><template #statistics><PublicTeamStats :position="teamPosition" :goals="teamGoals" :scorers="teamTopScorers" :standings-href="standingsHref" :has-scorers-table="tabs.some(item=>item.key==='scorers')" :loading="statsLoading" :error="statsError?'No se pudieron cargar las estadísticas.':''" @navigate="openStatsSection" @retry="statsRetry++" /></template></PublicTeamTabs>
+        <PublicTeamTabs v-model="teamTab">
+          <template #players><PublicTeamRoster v-if="organization" :path="`/organizations/${organization.id}/categories/${selectedTeam.category_id}/teams/${selectedTeam.entry_id}/players`" :revision="resultsRevision" /></template>
+          <template #matches><PublicTeamMatches :matches="teamMatches" @open="openTeamMatch" @open-team="openTeamEntry" /></template>
+          <template #statistics>
+            <PublicTeamStats :position="teamPosition" :totals="teamTotals" :tournament-goals="teamGoals" :scorers="teamTopScorers"
+              :standings-href="standingsHref" :has-scorers-table="tabs.some(item=>item.key==='scorers')" :loading="statsLoading"
+              :error="statsError?'No se pudieron cargar las estadísticas.':''" @navigate="openStatsSection" @retry="statsRetry++" />
+          </template>
+        </PublicTeamTabs>
       </template>
       <template v-else>
         <div class="public-section-tabs"><SportTabs v-model="tab" :tabs="tabs.map(item=>({...item,href:publicSectionHref(tabToView[item.key])}))" id="fan-sections" /></div>
