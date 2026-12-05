@@ -529,7 +529,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       LEFT JOIN matchdays backday ON backday.organization_id=back.organization_id AND backday.id=back.matchday_id
       WHERE bs.organization_id=p.organization_id AND bs.phase_id=p.id AND bs.stage=1
       AND ((bs.match_id IS NOT NULL AND md.status IS DISTINCT FROM 'published') OR (bs.return_match_id IS NOT NULL AND backday.status IS DISTINCT FROM 'published')))`;
-  const publicTournamentRows = `SELECT ${tournamentListFields},
+  const publicTournamentRows = `SELECT ${tournamentListFields},t.timezone,
     (t.status='published' AND e.status='published' AND c.status='published' AND EXISTS (
       SELECT 1 FROM fixture_phases p WHERE p.organization_id=c.organization_id AND p.category_id=c.id AND p.status='generated' AND ${publicBracketAvailable}
     )) has_public_bracket,
@@ -953,7 +953,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const options=request.query as {torneo?:string;vista?:string};
     const tournament=options.torneo===undefined?null:uuid(options.torneo);
     const view=options.vista===undefined?'resumen':positionViews.parse(options.vista);
-    const { rows } = await pool.query(`SELECT DISTINCT ON (t.id) t.id tournament_id,t.name tournament_name,t.public_slug,(t.emblem_id IS NOT NULL) has_emblem,c.id category_id,c.name category_name,pp.revision,
+    const { rows } = await pool.query(`SELECT DISTINCT ON (t.id) t.id tournament_id,t.name tournament_name,t.public_slug,t.timezone,(t.emblem_id IS NOT NULL) has_emblem,c.id category_id,c.name category_name,pp.revision,
       CASE WHEN $2::uuid IS NULL OR t.id=$2 THEN pp.snapshot ELSE NULL END snapshot,pp.published_at,
       o.name organization_name,o.accent organization_accent,o.logo_id organization_logo_id,o.public_slug organization_slug
       FROM fixture_position_publications pp JOIN fixture_position_blueprints bp ON bp.organization_id=pp.organization_id AND bp.id=pp.blueprint_id

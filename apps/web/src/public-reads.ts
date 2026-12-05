@@ -44,6 +44,7 @@ export interface PublicPortalTournament {
   id: string;
   name: string;
   public_slug: string | null;
+  timezone?: string;
   status: 'draft' | 'published';
   has_emblem: boolean;
   presentation_only: boolean;

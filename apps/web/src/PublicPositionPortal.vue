@@ -25,7 +25,7 @@ const PublicTeamMatches=lazyScreen(()=>import('./PublicTeamMatches.vue'));
 type Slot={slot_code:string;entry_id:string|null;team_id:string|null;team_name:string|null;color:string|null;has_shield:boolean};
 type Team={entry_id:string;team_id:string;team_name:string;color:string|null;has_shield:boolean};
 type Game={code:string;stage:'groups'|'quarterfinal'|'quadrangular';sporting_round:string;jornada_no:number|null;planned_date:string|null;home_ref:string;away_ref:string};
-export type PublicDraw={tournament_id:string;tournament_name:string;public_slug:string|null;has_emblem:boolean;category_id:string;category_name:string;revision:number;snapshot:{blueprint:{name:string;opening_first_date:string;opening_second_date:string};slots:Slot[];teams?:Team[];games:Game[]}};
+export type PublicDraw={tournament_id:string;tournament_name:string;public_slug:string|null;has_emblem:boolean;timezone?:string;category_id:string;category_name:string;revision:number;snapshot:{blueprint:{name:string;opening_first_date:string;opening_second_date:string};slots:Slot[];teams?:Team[];games:Game[]}};
 export type PublicDrawLink=Omit<PublicDraw,'snapshot'>;
 type Competition={available:boolean;competition?:PositionCompetition;results?:PositionResult[];matches?:Array<{code:string;match_id:string}>;players?:Array<{registrationId:string;entryId:string;goals:number;name:string}>;defense?:Array<{entryId:string;played:number;goalsAgainst:number}>;titleExtra?:{decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null};
 export type PublicPositionStart={categoryId:string;drawRevision:number;resultsRevision:number;section:{view:PublicPositionView;data:Competition}};
@@ -241,7 +241,9 @@ const matchSections=computed<PublicMatchSection[]>(()=>{
   }
   const sections:PublicMatchSection[]=days.value.map(day=>{
     const matches=byDay.get(day)??[];
-    return {key:day,title:dayTitle(day),dateLabel:day===0||!matches.some(match=>match.date)?dayDate(day):undefined,matches};
+    const opening=current.value?.snapshot.blueprint;
+    const dates=day===0&&opening?[opening.opening_first_date,opening.opening_second_date]:undefined;
+    return {key:day,title:dayTitle(day),dateLabel:day===0||!matches.some(match=>match.date)?dayDate(day):undefined,dates,matches};
   });
   if(extraGame.value)sections.push({key:extraCode,title:'Partido extra',matches:[matchItem(extraGame.value)]});
   return sections;
@@ -389,7 +391,8 @@ onUnmounted(()=>window.removeEventListener('popstate',restorePublicLocation));
         <div v-if="error" class="public-error" role="alert">{{ error }} <button type="button" @click="competitionRetry++">Reintentar</button></div>
         <div v-if="competitionLoading&&!competition&&tab!=='matches'&&tab!=='fixture'" class="public-hint" role="status">Cargando esta sección…</div>
         <section v-else-if="tab==='matches'" id="public-position-matches-panel" role="tabpanel" aria-labelledby="public-position-matches-tab">
-          <PublicMatchList :sections="matchSections" :organization-id="organization?.id" public-draw @open="openMatch($event.id)" />
+          <PublicMatchList :sections="matchSections" :organization-id="organization?.id" :schedule-key="current.category_id"
+            :time-zone="current.timezone" public-draw @open="openMatch($event.id)" />
         </section>
         <section v-else-if="tab==='fixture'" id="public-position-fixture-panel" role="tabpanel" aria-labelledby="public-position-fixture-tab">
           <div class="public-section-controls" role="group" aria-label="Vista de fixture"><button type="button" :aria-pressed="fixtureTab==='dates'" @click="fixtureTab='dates'">Fechas</button><button type="button" :aria-pressed="fixtureTab==='days'" @click="fixtureTab='days'">Jornadas</button></div>

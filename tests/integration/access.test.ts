@@ -608,7 +608,9 @@ test('T02: reintento de creación y reglamento publicado conserva versiones, per
   const slimRow = slimRows.find((row:{category_id:string})=>row.category_id===categoryId);
   assert.ok(regularRow.rules.points);
   assert.deepEqual(slimRow.rules,{initialPhase:regularRow.rules.initialPhase?.mode?{mode:regularRow.rules.initialPhase.mode}:null});
-  assert.equal('timezone' in slimRow,false);
+  assert.equal(slimRow.timezone,created.body.timezone);
+  const crossPortal=(await app.inject(`${publicPath.replace(ids.a,ids.b)}?portal=1&resumen=1`)).json();
+  assert.equal(crossPortal.tournaments.some((row:{id:string})=>row.id===id),false);
   let publicRows = (await app.inject(publicPath)).json().tournaments;
   assert.equal(publicRows.find((item: { id: string }) => item.id === id).rules.playersOnField, 5);
   const draftPath = `/organizations/${ids.a}/categories/${categoryId}/rules/draft`;
@@ -1282,6 +1284,7 @@ test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta 
   const opening=await app.inject(`${publicDraws}?torneo=${tournamentId}&vista=resumen`);
   assert.equal(opening.statusCode,200,opening.body);
   assert.equal(opening.json().draw.tournament_id,tournamentId);
+  assert.equal(opening.json().draw.timezone,tournament.body.timezone);
   assert.equal(opening.json().organization.id,ids.a);
   assert.deepEqual(opening.json().section,{view:'resumen',data:scoreData});
   assert.ok(opening.json().menu.every((item:any)=>!('snapshot' in item)));

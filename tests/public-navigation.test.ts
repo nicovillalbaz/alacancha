@@ -10,7 +10,26 @@ import {invalidatePanelMutation} from '../apps/web/src/panel-mutations.ts';
 import {organizerReads} from '../apps/web/src/view-reads.ts';
 import {resolveAnnouncedPair} from '../apps/web/src/announced-fixture.ts';
 import {primePublicReads,publicApi} from '../apps/web/src/public-start.ts';
-import {placesQualify,publicTeamRecord} from '../apps/web/src/public-display.ts';
+import {matchSectionForDate,placesQualify,publicTeamRecord,type PublicMatchSection} from '../apps/web/src/public-display.ts';
+
+test('Partidos abre en la fecha vigente sin tocar el orden de las jornadas',()=>{
+  const section=(key:number, dates:Array<string|null>):PublicMatchSection=>({
+    key,title:`Jornada ${key}`,matches:dates.map((date,index)=>({
+      date,detail:{kind:'partido',id:`${key}-${index}`},home:{name:'Local'},away:{name:'Visitante'},
+    })),
+  });
+  const pending={...section(0,[null]),dates:['2026-12-01','2026-12-02']};
+  const undated=section(4,[null]);
+  const sections=[pending,section(1,['2026-12-04','2026-12-08']),section(2,['2026-12-06']),section(3,['2026-12-05']),undated];
+  assert.equal(matchSectionForDate(sections,'2026-12-02'),0);
+  assert.equal(matchSectionForDate(sections,'2026-12-05'),3);
+  assert.equal(matchSectionForDate(sections,'2026-12-06'),2);
+  assert.equal(matchSectionForDate(sections,'2026-12-07'),1);
+  assert.equal(matchSectionForDate(sections,'2026-12-31'),1);
+  assert.equal(matchSectionForDate([undated],'2026-12-05'),undefined);
+  assert.equal(matchSectionForDate([],'2026-12-05'),undefined);
+  assert.deepEqual(sections.map(item=>item.key),[0,1,2,3,4]);
+});
 
 test('la ficha resume el registro de un equipo como local y visitante cuando no hay tabla',()=>{
   const matches=[

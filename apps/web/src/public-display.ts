@@ -24,9 +24,26 @@ export type PublicMatchSection = {
   key: string | number;
   title: string;
   dateLabel?: string;
+  dates?: Array<string | null>;
   matches: PublicMatchListItem[];
   selectDay?: number;
 };
+
+export function matchSectionForDate(sections: PublicMatchSection[], today: string) {
+  let next: { date: string; key: PublicMatchSection['key'] } | undefined;
+  let last: typeof next;
+  for (const section of sections) {
+    if (!section.matches.length) continue;
+    for (const value of [...(section.dates ?? []), ...section.matches.map(match => match.date)]) {
+      if (!value) continue;
+      const date = value.slice(0, 10);
+      if (date === today) return section.key;
+      if (date > today && (!next || date < next.date)) next = { date, key: section.key };
+      if (date < today && (!last || date > last.date)) last = { date, key: section.key };
+    }
+  }
+  return next?.key ?? last?.key;
+}
 
 export type PublicStandingTotals = Pick<StandingTotals,
   'played' | 'wins' | 'draws' | 'losses' | 'goalsFor' | 'goalsAgainst' | 'goalDifference' | 'points'>;

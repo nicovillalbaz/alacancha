@@ -299,7 +299,7 @@ const selectedMatchView=computed(()=>{
     return {
       home:plannedTeam(announcedMatch.homeEntryId),away:plannedTeam(announcedMatch.awayEntryId),
       title:roundTitle(announcedMatch.ordinal),score:undefined,shootout:undefined,status:undefined,
-      metadata:selectedAnnouncedDate.value?`${announcedDate(selectedAnnouncedDate.value)} · Hora por confirmar`:'Fecha pendiente',
+      metadata:selectedAnnouncedDate.value?announcedDate(selectedAnnouncedDate.value):'Fecha pendiente',
     };
   }
 });
@@ -457,7 +457,8 @@ watch(() => [currentTournament.value?.id, tab.value, props.loading, props.error]
           </div>
           <template v-if="!canOpenBracket || matchesView==='days'">
             <p v-if="!matchSections.length" class="fan-empty">Aún no hay partidos.</p>
-            <PublicMatchList :sections="matchSections" :organization-id="organization?.id" @open="openTeamMatch" />
+            <PublicMatchList :sections="matchSections" :organization-id="organization?.id" :schedule-key="currentCategoryId"
+              :time-zone="currentTournament.timezone" @open="openTeamMatch" />
           </template>
           <template v-else>
             <BracketView v-if="bracket" :rounds="bracketRounds" :navigation-key="currentCategoryId" :teams="categoryTeams" :organization-id="organization?.id" @open-match="openBracketMatch" />
