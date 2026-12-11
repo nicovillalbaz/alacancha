@@ -1,6 +1,7 @@
 import { z } from 'zod';
 export { isPublicSection, publicSectionLabels, publicSectionMetadata, type PublicSection, type PublicVisitReport } from './public-sections.ts';
-export { rankStandings, type RankedMatch, type StandingTotals, type StandingGroup } from './standings.ts';
+import { tiebreakerNames } from './standings.ts';
+export { compareGoalAverage, rankStandings, tiebreakerNames, type RankedMatch, type StandingTotals, type StandingGroup, type Tiebreaker } from './standings.ts';
 export { derivePositionCompetition, type PositionCompetition, type PositionCompetitionView, type PositionGame, type PositionManualOrders, type PositionResult } from './position-competition.ts';
 export { roundRobin, drawGroups, knockoutBracket, type GeneratedRound, type FixturePair, type BracketSlotPlan } from './fixture.ts';
 export { knockoutRoundName, previewCompetitionBracket, type PlannedRound, type PlannedTie } from './competition.ts';
@@ -64,15 +65,18 @@ export const eligibilitySchema = z.object({
   if (eligibility.registrationWindow && eligibility.registrationWindow.opensOn > eligibility.registrationWindow.closesOn) issue('La ventana de inscripción termina antes de comenzar.');
   if (new Set((eligibility.registrationFields || []).map((field) => field.key)).size !== (eligibility.registrationFields || []).length) issue('No repitas campos de inscripción.');
 });
-export const tiebreakerNames = ['head_to_head_points', 'head_to_head_wins', 'head_to_head_goal_difference', 'head_to_head_goals_for', 'head_to_head_goals_against', 'wins', 'goal_difference', 'goals_for', 'goals_against', 'yellow_cards', 'red_cards', 'manual_draw'] as const;
 export const tiebreakerLabels: Record<typeof tiebreakerNames[number], string> = {
   head_to_head_points: 'Puntos entre sí', head_to_head_wins: 'Victorias entre sí', head_to_head_goal_difference: 'Diferencia de goles entre sí',
   head_to_head_goals_for: 'Goles a favor entre sí', head_to_head_goals_against: 'Goles en contra entre sí',
   wins: 'Victorias totales', goal_difference: 'Diferencia de goles total', goals_for: 'Goles a favor totales', goals_against: 'Goles en contra totales',
   yellow_cards: 'Menos amarillas', red_cards: 'Menos rojas', manual_draw: 'Sorteo documentado',
+  head_to_head_result_two_teams: 'Resultado directo si empatan dos', wins_two_teams: 'Victorias totales si empatan dos',
+  goal_difference_by_tie_size: 'Diferencia total si empatan dos y entre sí si empatan tres o más',
+  group_goals_for: 'Goles a favor dentro del grupo', goal_average_nearest_one: 'Gol average más cercano a 1',
 };
 export const advancedRulesSchema = z.object({
   tiebreakers: z.array(z.enum(tiebreakerNames)).min(1).max(tiebreakerNames.length),
+  titleTiebreakResolution: z.enum(['table', 'extra_match']).optional(),
   discipline: z.object({
     yellowCards: z.boolean(),
     redCards: z.boolean(),

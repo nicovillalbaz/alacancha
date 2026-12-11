@@ -1,3 +1,4 @@
+import { compareGoalAverage } from '@torneos/shared';
 import type { CategoryStatistics } from './statistics.ts';
 
 export interface ApprovedScore { score: { home: number; away: number }; shootout: { home: number; away: number } }
@@ -35,15 +36,36 @@ function groupRanking(projection:CategoryStatistics,qualification:Extract<Qualif
   if (tables.some((table) => table.groupNo === null) || ranked.some((ids) => ids.length < qualification.perGroup)) return null;
   const selected = ranked.flatMap((ids) => ids.slice(0, qualification.perGroup));
   const totals = new Map(tables.flatMap((table) => table.totals.map((row) => [row.teamId,row] as const)));
+  const candidates = ranked.flatMap((ids) => ids.slice(qualification.perGroup));
+  const pointTies = new Map<number,number>();
+  for (const id of candidates) {
+    const points = totals.get(id)!.points;
+    pointTies.set(points, (pointTies.get(points) ?? 0) + 1);
+  }
   const criteria=tiebreakers.filter((criterion)=>!criterion.startsWith('head_to_head_')&&criterion!=='manual_draw');
-  const metric=(id:string,criterion:string)=>{const row=totals.get(id)!;switch(criterion){case 'wins':return row.wins;case 'goal_difference':return row.goalDifference;case 'goals_for':return row.goalsFor;case 'goals_against':return -row.goalsAgainst;case 'yellow_cards':return -row.yellowCards;case 'red_cards':return -row.redCards;default:return 0;}};
-  const same=(left:string,right:string)=>totals.get(left)!.points===totals.get(right)!.points&&criteria.every((criterion)=>metric(left,criterion)===metric(right,criterion));
-  const remaining = ranked.flatMap((ids) => ids.slice(qualification.perGroup)).sort((left,right) => {
-    const points=totals.get(right)!.points-totals.get(left)!.points;
-    if(points)return points;
-    for(const criterion of criteria){const difference=metric(right,criterion)-metric(left,criterion);if(difference)return difference;}
-    return left.localeCompare(right);
-  });
+  const compare=(left:string, right:string)=>{
+    const a=totals.get(left)!, b=totals.get(right)!;
+    if (a.points!==b.points) return b.points-a.points;
+    const pair=pointTies.get(a.points)===2;
+    for(const criterion of criteria){
+      let difference=0;
+      switch(criterion){
+        case 'wins_two_teams': if (pair) difference=b.wins-a.wins; break;
+        case 'goal_difference_by_tie_size': if (pair) difference=b.goalDifference-a.goalDifference; break;
+        case 'wins': difference=b.wins-a.wins; break;
+        case 'goal_difference': difference=b.goalDifference-a.goalDifference; break;
+        case 'goals_for': case 'group_goals_for': difference=b.goalsFor-a.goalsFor; break;
+        case 'goals_against': difference=a.goalsAgainst-b.goalsAgainst; break;
+        case 'yellow_cards': difference=a.yellowCards-b.yellowCards; break;
+        case 'red_cards': difference=a.redCards-b.redCards; break;
+        case 'goal_average_nearest_one': difference=compareGoalAverage(a,b); break;
+      }
+      if(difference)return difference;
+    }
+    return 0;
+  };
+  const same=(left:string,right:string)=>compare(left,right)===0;
+  const remaining = candidates.sort((left,right) => compare(left,right)||left.localeCompare(right));
   if (qualification.bestRemaining > remaining.length) return null;
   let tieCandidates:string[]=[];
   const cut=qualification.bestRemaining;

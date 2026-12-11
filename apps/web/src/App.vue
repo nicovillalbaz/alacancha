@@ -1627,12 +1627,12 @@ async function decideTitleExtra(input:{decision:'no_extra'|'extra';homeEntryId?:
     notify(input.decision==='extra'?'Partido extra preparado. Podés programarlo desde Partidos.':'Decisión guardada: sin partido extra.');
   });
 }
-async function decidePositionTiebreak(input:{table:'A'|'B'|'general';position:number;entryOrder:string[]}){
+async function decidePositionTiebreak(input:{table:'A'|'B'|'general'|'final';position:number;entryOrder:string[]}){
   if(!user.value?.organizationId||!selectedTournament.value)return;
   await perform(async()=>{
     await api(`/organizations/${user.value!.organizationId}/categories/${selectedTournament.value!.category_id}/fixture/blueprint/tiebreak`,'POST',input);
     await loadTournamentSection();
-    notify('Orden guardado. Los cruces pendientes se actualizaron.');
+    notify(input.table==='final'?'Resultado del sorteo guardado.':'Orden guardado. Los cruces pendientes se actualizaron.');
   });
 }
 async function refreshTournament(item: TournamentSummary) {

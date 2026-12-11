@@ -1211,6 +1211,28 @@ test('T04/T08: el sorteo completo se publica por versión y queda visible sin se
   assert.deepEqual(publicExtra.score,{home:0,away:0,homePenalties:4,awayPenalties:3});
   const otherOrg=await app.inject(publicSummary.replace(ids.a,ids.b));
   assert.equal(otherOrg.json().titleExtra,undefined);
+
+  const rulesPath=`/organizations/${ids.a}/categories/${categoryId}/rules`;
+  const newRules={...edited.json().rules,advanced:{...edited.json().rules.advanced,titleTiebreakResolution:'table',
+    tiebreakers:['head_to_head_result_two_teams','wins_two_teams','goal_difference_by_tie_size','group_goals_for','goal_average_nearest_one','manual_draw']}};
+  const nextRule=await request(adminA,'POST',`${rulesPath}/draft`,{rules:newRules,expectedRevision:confirmed.json().revision,reason:'Aplicar desempate por clasificación'});
+  assert.equal(nextRule.statusCode,200,nextRule.body);
+  assert.equal((await request(adminA,'POST',`${rulesPath}/publish`,{expectedRevision:nextRule.json().revision,reason:'Reglamento actualizado de prueba',fixedFormatConfirmed:true})).statusCode,200);
+  const awaitingDraw=(await request(adminA,'GET',`${base}/competition`)).json();
+  assert.equal(awaitingDraw.titleTiebreakResolution,'table');
+  assert.deepEqual(awaitingDraw.titleTie,[]);
+  assert.equal(awaitingDraw.competition.final.groups[0].unresolved,true);
+  assert.equal((await request(adminA,'POST',extraPath,{decision:'extra',homeEntryId:titlePair[0],awayEntryId:titlePair[1]})).json().code,'TITLE_TIE_NOT_READY');
+  const entryOrder=awaitingDraw.competition.final.groups[0].teamIds;
+  const input={table:'final',position:1,entryOrder,reason:'Sorteo presencial sintético registrado'};
+  assert.equal((await request(adminB,'POST',`${base}/tiebreak`,input)).statusCode,403);
+  const decided=await request(adminA,'POST',`${base}/tiebreak`,input);
+  assert.equal(decided.statusCode,200,decided.body);
+  assert.equal(decided.json().createdMatches,0);
+  const resolved=(await request(adminA,'GET',`${base}/competition`)).json();
+  assert.deepEqual(resolved.titleTie,[entryOrder[0]]);
+  assert.deepEqual(resolved.competition.final.groups.map((group:{teamIds:string[]})=>group.teamIds[0]),entryOrder);
+  assert.equal(resolved.titleExtra.matchId,extraMatchId);
 });
 
 test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta sin hora ni sede',async()=>{

@@ -45,6 +45,7 @@ export interface PositionCompetitionView {
   players: Array<{registrationId:string;entryId:string;goals:number;name:string;publicName:boolean}>;
   defense: Array<{entryId:string;played:number;goalsAgainst:number}>;
   titleTie: string[];
+  titleTiebreakResolution: 'table' | 'extra_match';
   titleExtra: {decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;dayStatus:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null;
 }
 

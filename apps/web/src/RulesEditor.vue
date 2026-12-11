@@ -18,6 +18,7 @@ type Breaker = typeof tiebreakerNames[number];
 const breakerGroups: Array<{ title: string; values: Breaker[] }> = [
   { title: 'Partidos entre los empatados', values: ['head_to_head_points', 'head_to_head_wins', 'head_to_head_goal_difference', 'head_to_head_goals_for', 'head_to_head_goals_against'] },
   { title: 'Todos los partidos de la fase', values: ['wins', 'goal_difference', 'goals_for', 'goals_against', 'yellow_cards', 'red_cards'] },
+  { title: 'Criterios adicionales', values: ['head_to_head_result_two_teams', 'wins_two_teams', 'goal_difference_by_tie_size', 'group_goals_for', 'goal_average_nearest_one'] },
   { title: 'Resolución manual', values: ['manual_draw'] },
 ];
 const rosterTotal = computed(() => props.modelValue.playersOnField + props.modelValue.maxBenchPlayers);
@@ -214,6 +215,12 @@ function moveBreaker(index: number, offset: -1 | 1) {
   [order[index], order[other]] = [order[other], order[index]];
   emit('update:modelValue', next);
 }
+function setTitleTiebreakResolution(resolution: 'table' | 'extra_match') {
+  const next = copy();
+  if (!next.advanced) return;
+  next.advanced.titleTiebreakResolution = resolution;
+  emit('update:modelValue', next);
+}
 type CardBoolean = 'yellowCards' | 'redCards' | 'secondYellowRed' | 'redReviewRequired';
 function setCard(key: CardBoolean, value: boolean) {
   const next = copy(); if (!next.advanced) return;
@@ -320,6 +327,10 @@ function walkoverNumber(key: 'winnerGoals' | 'loserGoals' | 'winnerPoints' | 'lo
       <div><h3>Desempates</h3><p class="small muted">Los puntos totales van primero. Para «entre sí» se cuentan los partidos oficiales de todos los equipos aún empatados. Elegí los criterios siguientes y ordenalos; el sorteo documentado queda al final.</p></div>
       <div v-for="group in breakerGroups" :key="group.title"><span class="label">{{ group.title }}</span><div class="choices grid mt" role="group" :aria-label="group.title"><button v-for="value in group.values" :key="value" type="button" class="choice" :aria-pressed="modelValue.advanced.tiebreakers.includes(value)" :disabled="disabled || (modelValue.advanced.tiebreakers.length === 1 && modelValue.advanced.tiebreakers.includes(value))" @click="toggleBreaker(value)">{{ breakerLabels[value] }}</button></div></div>
       <ol class="stack ranking-list"><li v-for="(value,index) in modelValue.advanced.tiebreakers" :key="value"><span>{{ breakerLabels[value] }}</span><span class="copy-row"><button type="button" class="btn ranking-arrow" :aria-label="`Subir ${breakerLabels[value]}`" :disabled="disabled || index === 0 || value === 'manual_draw'" @click="moveBreaker(index,-1)">↑</button><button type="button" class="btn ranking-arrow" :aria-label="`Bajar ${breakerLabels[value]}`" :disabled="disabled || index === modelValue.advanced.tiebreakers.length - 1 || modelValue.advanced.tiebreakers[index + 1] === 'manual_draw'" @click="moveBreaker(index,1)">↓</button></span></li></ol>
+      <div v-if="lockedFormat" class="choices grid" role="group" aria-label="Definición del título">
+        <button type="button" class="choice" :disabled="disabled" :aria-pressed="modelValue.advanced.titleTiebreakResolution==='table'" @click="setTitleTiebreakResolution('table')">Título por clasificación</button>
+        <button type="button" class="choice" :disabled="disabled" :aria-pressed="modelValue.advanced.titleTiebreakResolution!=='table'" @click="setTitleTiebreakResolution('extra_match')">Permitir partido extra</button>
+      </div>
     </div>
     <div><h2>Períodos</h2><p class="small muted">Podés cambiar nombres y duraciones, o agregar tiempo extra.</p></div>
     <div v-for="(item,index) in modelValue.periods" :key="index" class="period-row">

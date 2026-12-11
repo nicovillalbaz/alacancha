@@ -1,7 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { derivePositionCompetition, positionBlueprintSchema, type PositionGame, type PositionResult } from '@torneos/shared';
+import { derivePositionCompetition, positionBlueprintSchema, rankStandings, type PositionGame, type PositionResult, type RankedMatch, type Tiebreaker } from '@torneos/shared';
 import { fcfsPositionPlan } from '../scripts/fcfs-position-plan.ts';
+
+const tiebreakers: Tiebreaker[] = ['head_to_head_result_two_teams','wins_two_teams','goal_difference_by_tie_size','group_goals_for','goal_average_nearest_one','manual_draw'];
+
+function ranked(homeTeamId:string,awayTeamId:string,homeGoals:number,awayGoals:number):RankedMatch {
+  return {homeTeamId,awayTeamId,status:'official',homeGoals,awayGoals,
+    homePoints:homeGoals>awayGoals?2:homeGoals===awayGoals?1:0,awayPoints:awayGoals>homeGoals?2:awayGoals===homeGoals?1:0,
+    homeYellowCards:0,awayYellowCards:0,homeRedCards:0,awayRedCards:0};
+}
+
+test('dos equipos se ordenan por resultado directo, victorias y diferencia total en ese orden',()=>{
+  const order=(matches:RankedMatch[])=>rankStandings(['B','A'],matches,tiebreakers,new Map(),{includeExternalOpponents:true}).groups.map(group=>group.teamIds);
+  assert.deepEqual(order([ranked('A','B',1,0),ranked('A','X',0,6),ranked('B','Y',5,0)]),[['A'],['B']]);
+  assert.deepEqual(order([ranked('A','X',1,0),ranked('A','Y',0,12),ranked('B','X',5,5),ranked('B','Y',5,5)]),[['A'],['B']]);
+  assert.deepEqual(order([ranked('A','B',1,1),ranked('A','X',4,0),ranked('B','Y',1,0)]),[['A'],['B']]);
+});
+
+test('tres equipos usan la diferencia entre sí y el subempate sigue con goles del grupo',()=>{
+  const rank=(matches:RankedMatch[])=>rankStandings(['A','B','C'],matches,tiebreakers,new Map(),{includeExternalOpponents:true});
+  const triples=[ranked('A','B',1,0),ranked('B','C',4,0),ranked('C','A',2,0),ranked('A','X',9,0),
+    ranked('B','Y',0,0),ranked('B','Z',0,0),ranked('C','W',7,7),ranked('C','V',0,0)];
+  assert.deepEqual(rank(triples).groups.map(group=>group.teamIds),[['B'],['A'],['C']]);
+  const pair=[ranked('A','B',2,0),ranked('B','C',4,0),ranked('A','C',0,0),ranked('A','X',0,0),
+    ranked('B','X',1,0),ranked('C','Y',1,0),ranked('C','Z',0,0)];
+  assert.deepEqual(rank(pair).groups.map(group=>group.teamIds),[['B'],['A'],['C']]);
+});
+
+test('los goles interseriales cuentan en el saldo total y se distinguen de los goles dentro del grupo',()=>{
+  const matches=[ranked('A','B',1,1),ranked('A','C',3,2),ranked('B','C',2,1),ranked('A','X',0,1),ranked('B','Y',7,8)];
+  const table=rankStandings(['A','B','C'],matches,tiebreakers,new Map(),{includeExternalOpponents:true});
+  assert.deepEqual(table.groups.map(group=>group.teamIds),[['A'],['B'],['C']]);
+  assert.deepEqual(table.totals.slice(0,2).map(row=>[row.goalsFor,row.goalDifference]),[[4,0],[10,0]]);
+});
+
+test('gol average usa la distancia exacta a uno y los cocientes indefinidos quedan sin prioridad',()=>{
+  const play=(left:number[],right:number[])=>rankStandings(['A','B'],[ranked('A','X',left[0],left[1]),ranked('B','Y',right[0],right[1])],
+    ['goal_average_nearest_one','manual_draw'],new Map(),{includeExternalOpponents:true}).groups;
+  assert.deepEqual(play([7,6],[8,7]).map(group=>group.teamIds),[['B'],['A']]);
+  assert.deepEqual(play([1,2],[4,5]).map(group=>group.teamIds),[['B'],['A']]);
+  assert.deepEqual(play([4,0],[7,6]).map(group=>group.teamIds),[['B'],['A']]);
+  assert.deepEqual(play([2,1],[4,2]),[{position:1,teamIds:['A','B'],unresolved:true}]);
+  assert.deepEqual(play([0,0],[0,0]),[{position:1,teamIds:['A','B'],unresolved:true}]);
+});
 
 test('Copa Caacupé: cada equipo juega una sola vez por jornada programada',()=>{
   const scheduled=fcfsPositionPlan.games.filter(game=>game.stage==='groups'&&game.jornadaNo!==null);

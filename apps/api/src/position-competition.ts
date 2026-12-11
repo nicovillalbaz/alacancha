@@ -65,7 +65,12 @@ export async function positionCompetitionState(db:Queryable, organizationId:stri
     }
   }
   const competition=derivePositionCompetition(slots,simpleGames,results,parsed.data,manualOrders,blueprint.group_size);
-  const titleTie=competition.final&&competition.official.quadrangular===6?competition.final.totals.filter(row=>row.points===Math.max(...competition.final!.totals.map(item=>item.points))).map(row=>row.teamId):[];
+  const titleTiebreakResolution=parsed.data.advanced?.titleTiebreakResolution??'extra_match';
+  const finalTable=competition.official.quadrangular===6?competition.final:null;
+  const first=finalTable?.groups[0];
+  const titleTie=titleTiebreakResolution==='table'
+    ? first&&!first.unresolved?first.teamIds:[]
+    : finalTable?.totals.filter(row=>row.points===Math.max(...finalTable.totals.map(item=>item.points))).map(row=>row.teamId)??[];
   const {rows:[extra]}=await db.query(`SELECT d.decision,d.match_id,m.home_entry_id,m.away_entry_id,to_char(m.match_date,'YYYY-MM-DD') match_date,md.status day_status,a.snapshot
     FROM fixture_position_title_decisions d LEFT JOIN draft_matches m ON m.organization_id=d.organization_id AND m.id=d.match_id
     LEFT JOIN matchdays md ON md.organization_id=m.organization_id AND md.id=m.matchday_id
@@ -89,7 +94,7 @@ export async function positionCompetitionState(db:Queryable, organizationId:stri
     if(home){home.played++;home.goalsAgainst+=extraScore.away;}
     if(away){away.played++;away.goalsAgainst+=extraScore.home;}
   }
-  return {blueprint,slots,games,results,competition,matches,preparedMatches:matches.length,ruleVersion:rule.version,rulesPublished:rule.status==='published',playerTotals:[...playerTotals.values()],defense:[...defense.values()],titleTie,titleExtra,sourceKeys};
+  return {blueprint,slots,games,results,competition,matches,preparedMatches:matches.length,ruleVersion:rule.version,rulesPublished:rule.status==='published',playerTotals:[...playerTotals.values()],defense:[...defense.values()],titleTie,titleTiebreakResolution,titleExtra,sourceKeys};
 }
 
 /** Idempotent: each plan game has at most one match. A correction never rewrites a started or published opponent silently. */

@@ -1867,7 +1867,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     if(!state)return fail(404,'BLUEPRINT_NOT_FOUND','No se encontró el formato de esta Copa.');
     const stats=state.rulesPublished&&!summary?await categoryStatistics(pool,organizationId,category):null;
     const names=stats?await playerStatNames(pool,organizationId,stats.players.map(player=>player.registrationId)):new Map();
-    return {competition:state.competition,results:state.results,matches:state.matches,preparedMatches:state.preparedMatches,rulesPublished:state.rulesPublished,players:stats?.players.map(player=>({...player,name:names.get(player.registrationId)?.name||'Jugador',publicName:names.get(player.registrationId)?.publicName||false}))||[],defense:stats?.defense||[],titleTie:state.titleTie,titleExtra:state.titleExtra};
+    return {competition:state.competition,results:state.results,matches:state.matches,preparedMatches:state.preparedMatches,rulesPublished:state.rulesPublished,players:stats?.players.map(player=>({...player,name:names.get(player.registrationId)?.name||'Jugador',publicName:names.get(player.registrationId)?.publicName||false}))||[],defense:stats?.defense||[],titleTie:state.titleTie,titleTiebreakResolution:state.titleTiebreakResolution,titleExtra:state.titleExtra};
   }
   app.get('/api/v1/organizations/:id/categories/:categoryId/fixture/blueprint', async request => {
     const { id, categoryId } = request.params as { id: string; categoryId: string };
@@ -1937,16 +1937,18 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const {id,categoryId}=request.params as {id:string;categoryId:string};
     const organizationId=uuid(id),category=uuid(categoryId),actor=await organizationAccess(request,organizationId,true);
     if(actor.platform_admin)fail(403,'ORGANIZER_REQUIRED','El orden deportivo corresponde al organizador.');
-    const input=z.object({table:z.enum(['A','B','general']),position:z.number().int().positive(),entryOrder:z.array(z.uuid()).min(2).max(16),reason:z.string().trim().max(300).optional()}).strict().parse(request.body);
+    const input=z.object({table:z.enum(['A','B','general','final']),position:z.number().int().positive(),entryOrder:z.array(z.uuid()).min(2).max(16),reason:z.string().trim().max(300).optional()}).strict().parse(request.body);
     return transaction(pool,async client=>{
       const {rows:[plan]}=await client.query('SELECT id FROM fixture_position_blueprints WHERE organization_id=$1 AND category_id=$2 FOR UPDATE',[organizationId,category]);
       if(!plan)return fail(404,'BLUEPRINT_NOT_FOUND','No se encontró el formato de esta Copa.');
-      const raw=await positionCompetitionState(client,organizationId,category,false,false);
+      const raw=await positionCompetitionState(client,organizationId,category,false,input.table==='final',false);
       if(!raw||raw.competition.official.groups!==raw.competition.official.expectedGroups)return fail(409,'GROUP_RESULTS_PENDING',`Esperá las ${raw?.competition.official.expectedGroups??'todas'} actas de la primera etapa.`);
-      const table=input.table==='A'?raw.competition.groupA:input.table==='B'?raw.competition.groupB:raw.competition.general;
-      const group=table.groups.find(item=>item.position===input.position&&item.unresolved);
+      if(input.table==='final'&&raw.titleTiebreakResolution!=='table')return fail(409,'FINAL_TIEBREAK_NOT_CONFIGURED','El reglamento vigente usa la decisión de partido extra.');
+      if(input.table==='final'&&raw.competition.official.quadrangular!==6)return fail(409,'FINAL_RESULTS_PENDING','Esperá las seis actas del cuadrangular final.');
+      const table=input.table==='A'?raw.competition.groupA:input.table==='B'?raw.competition.groupB:input.table==='final'?raw.competition.final:raw.competition.general;
+      const group=table?.groups.find(item=>item.position===input.position&&item.unresolved);
       if(!group||group.teamIds.length!==input.entryOrder.length||new Set(input.entryOrder).size!==input.entryOrder.length||input.entryOrder.some(id=>!group.teamIds.includes(id)))return fail(409,'TIE_CHANGED','La tabla cambió. Actualizá antes de ordenar los equipos.');
-      const decisionId=randomUUID(),reason=input.reason||'Orden manual confirmado por el organizador';
+      const decisionId=randomUUID(),reason=input.reason||(input.table==='final'?'Sorteo registrado por el organizador':'Orden manual confirmado por el organizador');
       await client.query(`INSERT INTO standing_tiebreak_decisions(id,organization_id,category_id,source_key,group_key,position,entry_order,reason,decided_by)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[decisionId,organizationId,category,raw.sourceKeys[input.table],`position:${input.table}`,input.position,input.entryOrder,reason,actor.user_id]);
       await audit(client,actor.user_id,organizationId,'fixture.position_tiebreak_decided',decisionId,reason,null,{table:input.table,position:input.position,entryOrder:input.entryOrder,sourceKey:raw.sourceKeys[input.table]});
