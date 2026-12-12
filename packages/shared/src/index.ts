@@ -77,6 +77,7 @@ export const tiebreakerLabels: Record<typeof tiebreakerNames[number], string> = 
 export const advancedRulesSchema = z.object({
   tiebreakers: z.array(z.enum(tiebreakerNames)).min(1).max(tiebreakerNames.length),
   titleTiebreakResolution: z.enum(['table', 'extra_match']).optional(),
+  generalTableTiebreak: z.enum(['same_as_groups', 'goal_difference']).optional(),
   discipline: z.object({
     yellowCards: z.boolean(),
     redCards: z.boolean(),
@@ -123,7 +124,10 @@ export const positionBlueprintSchema = z.object({
   const issue = (message: string) => context.addIssue({ code: 'custom', message });
   if (plan.opening.firstJornada === plan.opening.secondJornada || plan.opening.firstDate >= plan.opening.secondDate) issue('Las dos jornadas de apertura deben ser distintas y estar en orden.');
   if (new Set(plan.games.map(game => game.code)).size !== plan.games.length) issue('Cada partido del plan necesita un código único.');
-  if (plan.games.some(game => (game.jornadaNo === null) !== (game.plannedDate === null) || game.homeRef === game.awayRef)) issue('Revisá fecha, jornada y rivales de cada cruce.');
+  if (plan.games.some(game => (game.jornadaNo === null && game.plannedDate !== null) ||
+    (game.stage === 'groups' && game.jornadaNo !== null && game.plannedDate === null) || game.homeRef === game.awayRef)) {
+    issue('Revisá fecha, jornada y rivales de cada cruce.');
+  }
   if (plan.games.some(game => [game.homeRef,game.awayRef].some(ref => /^[AB][1-8]$/.test(ref) && Number(ref[1]) > plan.groupSize))) issue('El cruce usa una posición fuera del tamaño de los grupos.');
   if (plan.games.filter(game => game.stage === 'groups').length !== plan.groupSize ** 2 || plan.games.filter(game => game.stage === 'quarterfinal').length !== 4 || plan.games.filter(game => game.stage === 'quadrangular').length !== 6) issue('El formato requiere todos los cruces de grupos, cuatro cuartos y seis cruces del cuadrangular.');
   const pair = (left:string,right:string) => [left,right].sort().join(':');

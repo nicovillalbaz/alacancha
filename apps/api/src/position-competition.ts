@@ -66,6 +66,7 @@ export async function positionCompetitionState(db:Queryable, organizationId:stri
   }
   const competition=derivePositionCompetition(slots,simpleGames,results,parsed.data,manualOrders,blueprint.group_size);
   const titleTiebreakResolution=parsed.data.advanced?.titleTiebreakResolution??'extra_match';
+  const generalTableTiebreak=parsed.data.advanced?.generalTableTiebreak??'same_as_groups';
   const finalTable=competition.official.quadrangular===6?competition.final:null;
   const first=finalTable?.groups[0];
   const titleTie=titleTiebreakResolution==='table'
@@ -94,7 +95,7 @@ export async function positionCompetitionState(db:Queryable, organizationId:stri
     if(home){home.played++;home.goalsAgainst+=extraScore.away;}
     if(away){away.played++;away.goalsAgainst+=extraScore.home;}
   }
-  return {blueprint,slots,games,results,competition,matches,preparedMatches:matches.length,ruleVersion:rule.version,rulesPublished:rule.status==='published',playerTotals:[...playerTotals.values()],defense:[...defense.values()],titleTie,titleTiebreakResolution,titleExtra,sourceKeys};
+  return {blueprint,slots,games,results,competition,matches,preparedMatches:matches.length,ruleVersion:rule.version,rulesPublished:rule.status==='published',playerTotals:[...playerTotals.values()],defense:[...defense.values()],titleTie,titleTiebreakResolution,generalTableTiebreak,titleExtra,sourceKeys};
 }
 
 /** Idempotent: each plan game has at most one match. A correction never rewrites a started or published opponent silently. */
@@ -111,7 +112,7 @@ export async function syncPositionMatches(client:PoolClient,organizationId:strin
   let created=0,updated=0;
   for(const game of state.games){
     const pair=state.competition.participants[game.code];
-    if(!pair?.homeEntryId||!pair.awayEntryId||!game.planned_date||!game.jornada_no)continue;
+    if(!pair?.homeEntryId||!pair.awayEntryId||!game.jornada_no)continue;
     const {rows:[existing]}=await client.query(`SELECT m.id,m.home_entry_id,m.away_entry_id,m.matchday_id,md.status day_status,
       EXISTS(SELECT 1 FROM match_records r WHERE r.organization_id=m.organization_id AND r.match_id=m.id) started,
       EXISTS(SELECT 1 FROM lineup_versions l WHERE l.organization_id=m.organization_id AND l.match_id=m.id) has_lineup
@@ -125,6 +126,7 @@ export async function syncPositionMatches(client:PoolClient,organizationId:strin
       }
       continue;
     }
+    if(!game.planned_date)continue;
     if(!days.has(game.jornada_no)){
       const dayId=randomUUID();
       const {rows:[inserted]}=await client.query(`INSERT INTO matchdays(id,organization_id,edition_id,ordinal,created_by) VALUES($1,$2,$3,$4,$5)

@@ -23,7 +23,17 @@ const selectedDayDate=computed(()=>dayGames.value[0]?.planned_date || (selectedD
 const pendingOpening=computed(()=>opening.value.filter(game=>game.jornada_no===null));
 const groupSlots=computed(()=>({A:props.view.slots.filter(slot=>slot.slot_code.startsWith('A')),B:props.view.slots.filter(slot=>slot.slot_code.startsWith('B'))}));
 const stageGames=computed(()=>props.view.games.filter(game=>stageTab.value==='quarterfinals'?game.stage==='quarterfinal':game.stage==='quadrangular'));
-function dateLabel(date:string|null){if(!date)return 'Por sortear';const [year,month,day]=date.split('-');return `${day}/${month}/${year}`;}
+const stageDays=computed(()=>[...new Set(stageGames.value.flatMap(game=>game.jornada_no===null?[]:[game.jornada_no]))].map(ordinal=>{
+  const dates=new Set(stageGames.value.filter(game=>game.jornada_no===ordinal).map(game=>game.planned_date));
+  return {ordinal,date:dates.size===1?[...dates][0]:null};
+}));
+const stageDates=ref<Record<number,string>>({});
+watch([stageTab,()=>props.view.blueprint?.revision],()=>{
+  stageDates.value=Object.fromEntries(stageDays.value.map(day=>[day.ordinal,day.date??'']));
+},{immediate:true});
+const editedStageDates=computed(()=>stageDays.value.map(day=>({ordinal:day.ordinal,date:stageDates.value[day.ordinal]||null}))
+  .filter((day,index)=>day.date!==stageDays.value[index].date));
+function dateLabel(date:string|null){if(!date)return 'Por confirmar';const [year,month,day]=date.split('-');return `${day}/${month}/${year}`;}
 function roundName(round:string){return round.startsWith('Cuadrangular ')?`Final ${round.slice(-1)}`:round;}
 function slotName(refCode:string){const slot=slots.value.get(refCode);if(slot)return slot.team_name||refCode;if(/^[1-4][AB]$/.test(refCode))return `${refCode[0]}.º Grupo ${refCode[1]}`;if(/^S[1-4]$/.test(refCode))return `${refCode[1]}.º entre los ganadores`;return refCode;}
 function stageName(refCode:string){if(/^[1-4][AB]$/.test(refCode))return `${refCode[0]}.º Grupo ${refCode[1]}`;if(/^S[1-4]$/.test(refCode))return `${refCode[1]}.º ganador mejor ubicado`;return slotName(refCode);}
@@ -37,6 +47,10 @@ async function patch(path:string,payload:object){saving.value=true;error.value='
 async function assign(slotCode:string,entryId:string|null){await patch(`/slots/${slotCode}`,{entryId});if(!error.value)openSlot.value='';}
 async function saveOpening(){if(openingCodes.value.length!==2)return;await patch('/opening',{firstJornadaCodes:openingCodes.value});}
 async function clearOpening(){await patch('/opening',{firstJornadaCodes:[]});}
+async function saveStageDates(){
+  if(!props.view.blueprint||!editedStageDates.value.length)return;
+  await patch('/stage-dates',{expectedRevision:props.view.blueprint.revision,dates:editedStageDates.value,reason:'Programación de jornadas de la etapa'});
+}
 const availableForSlot=computed(()=>activeEntries.value);
 const assignedCount=computed(()=>props.view.slots.filter(slot=>slot.entry_id).length);
 const canEditDraw=computed(()=>props.canManage&&!props.competition?.preparedMatches);
@@ -72,14 +86,28 @@ async function publishDraw(){if(!props.view.blueprint)return;saving.value=true;e
       <section class="position-section"><h3>{{ selectedRound.startsWith('F') ? `Fecha ${selectedRound.slice(1)}` : roundName(selectedRound) }}</h3>
         <div v-for="game in roundGames" :key="game.code" class="position-game"><span class="position-when">{{ game.jornada_no ? `J${game.jornada_no}` : 'J1/J2' }}<small>{{ dateLabel(game.planned_date) }}</small></span><span class="position-side"><OrganizerImage v-if="gameShield(game,'home')" :src="gameShield(game,'home')!" alt="" loading="lazy" /><b v-else>{{ badgeRef(game.home_ref) }}</b><strong>{{ gameName(game,'home') }}</strong></span><span class="position-vs">{{ results.get(game.code)?`${results.get(game.code)!.homeGoals}:${results.get(game.code)!.awayGoals}`:'–' }}</span><span class="position-side away"><OrganizerImage v-if="gameShield(game,'away')" :src="gameShield(game,'away')!" alt="" loading="lazy" /><b v-else>{{ badgeRef(game.away_ref) }}</b><strong>{{ gameName(game,'away') }}</strong></span><a v-if="matches.get(game.code)" class="position-match-link" :data-match-list-id="matches.get(game.code)?.match_id" :href="`#/partido/${categoryId}/${matches.get(game.code)!.match_id}`" :aria-label="`Abrir partido ${game.code}`">Abrir ›</a></div>
       </section>
-      <p v-if="selectedRound==='Cuadrangular 3'&&view.blueprint?.extra_reserved_date" class="position-extra">{{ dateLabel(view.blueprint.extra_reserved_date) }} · Partido extra solo si se decide ante empate por el título.</p>
+      <p v-if="selectedRound==='Cuadrangular 3'&&view.blueprint?.extra_reserved_date&&competition?.titleTiebreakResolution==='extra_match'" class="position-extra">{{ dateLabel(view.blueprint.extra_reserved_date) }} · Partido extra solo si se decide ante empate por el título.</p>
     </div>
     <div v-else-if="tab==='jornadas'" id="fixture-posiciones-jornadas-panel" role="tabpanel" aria-labelledby="fixture-posiciones-jornadas-tab">
       <div class="position-pills" role="group" aria-label="Jornada programada"><button v-for="day in dayGroups" :key="day.jornada" type="button" :aria-pressed="selectedDay===day.jornada" @click="selectedDay=day.jornada;centerPill($event)">J{{ day.jornada }}</button></div>
-      <section class="position-section"><h3>Jornada {{ selectedDay }} <small>{{ dateLabel(selectedDayDate) }}</small></h3><div v-if="selectedDay<=2&&pendingOpening.length" class="position-hint">Los {{ opening.length }} partidos de F1 esperan el reparto de apertura.</div><div v-for="game in dayGames.length?dayGames:selectedDay<=2?pendingOpening:[]" :key="game.code" class="position-day-game"><small>{{ roundName(game.sporting_round) }}</small><strong>{{ slotName(game.home_ref) }} – {{ slotName(game.away_ref) }}</strong></div><template v-if="selectedDay>=3&&dayGames.length"><button v-for="nearby in nearbyDays" :key="nearby.jornada" type="button" class="position-adjacent" @click="selectedDay=nearby.jornada"><span>J{{ nearby.jornada }} · {{ dateLabel(nearby.games[0]?.planned_date||null) }}</span><strong v-for="game in nearby.games" :key="game.code">{{ gameName(game,'home') }} – {{ gameName(game,'away') }}</strong><Icon name="arrow" /></button></template></section>
+      <section class="position-section"><h3>Jornada {{ selectedDay }} <small>{{ dateLabel(selectedDayDate) }}</small></h3><div v-if="selectedDay<=2&&pendingOpening.length" class="position-hint">Los {{ opening.length }} partidos de F1 esperan el reparto de apertura.</div><div v-for="game in dayGames.length?dayGames:selectedDay<=2?pendingOpening:[]" :key="game.code" class="position-day-game"><small>{{ roundName(game.sporting_round) }}</small><strong>{{ gameName(game,'home') }} – {{ gameName(game,'away') }}</strong></div><template v-if="selectedDay>=3&&dayGames.length"><button v-for="nearby in nearbyDays" :key="nearby.jornada" type="button" class="position-adjacent" @click="selectedDay=nearby.jornada"><span>J{{ nearby.jornada }} · {{ dateLabel(nearby.games[0]?.planned_date||null) }}</span><strong v-for="game in nearby.games" :key="game.code">{{ gameName(game,'home') }} – {{ gameName(game,'away') }}</strong><Icon name="arrow" /></button></template></section>
     </div>
     <div v-else-if="tab==='etapas'" id="fixture-posiciones-etapas-panel" role="tabpanel" aria-labelledby="fixture-posiciones-etapas-tab">
       <div class="position-pills" role="group" aria-label="Etapa"><button type="button" :aria-pressed="stageTab==='groups'" @click="stageTab='groups';centerPill($event)">Grupos</button><button type="button" :aria-pressed="stageTab==='quarterfinals'" @click="stageTab='quarterfinals';centerPill($event)">Cuartos</button><button type="button" :aria-pressed="stageTab==='quadrangular'" @click="stageTab='quadrangular';centerPill($event)">Finales</button><button type="button" :aria-pressed="stageTab==='general'" @click="stageTab='general';centerPill($event)">Tabla general</button></div>
+      <details v-if="canManage&&(stageTab==='quarterfinals'||stageTab==='quadrangular')&&stageDays.length" class="optional-section">
+        <summary>Fechas de la etapa</summary>
+        <form class="stack mt" @submit.prevent="saveStageDates">
+          <div class="form-grid">
+            <label v-for="day in stageDays" :key="day.ordinal" class="field">Jornada {{ day.ordinal }}
+              <input v-model="stageDates[day.ordinal]" type="date" :disabled="saving">
+            </label>
+          </div>
+          <div class="row wrap">
+            <button class="btn primary" :disabled="saving||!editedStageDates.length">Guardar fechas</button>
+            <button v-if="view.blueprint?.published_revision&&!drawCurrent" type="button" class="btn" :disabled="saving" @click="publishDraw">Actualizar fixture público</button>
+          </div>
+        </form>
+      </details>
       <template v-if="stageTab==='groups'"><section v-for="(teams,group) in groupSlots" :key="group" class="position-section"><h3>Grupo {{ group }}</h3><div v-for="slot in teams" :key="slot.slot_code" class="position-stage-row"><b>{{ slot.slot_code }}</b><strong>{{ slot.team_name||'Por sortear' }}</strong></div></section></template>
       <section v-else-if="stageTab==='general'" class="position-section"><h3>Tabla general · primera etapa</h3><p class="position-hint">Se calcula con ambos grupos y los interseriales después de los partidos oficiales.</p></section>
       <section v-else class="position-section"><div class="position-stage-actions"><h3>{{ stageTab==='quarterfinals'?'Cuartos de final':'Finales' }}</h3><a v-if="canManage&&stageHasPublishedMatch" :href="`#/flyers/${tournamentId}/${stageTab==='quarterfinals'?'bracket':'final'}/${categoryId}`"><Icon name="file" />Flyer</a></div><p v-if="stageTab==='quadrangular'" class="position-hint">Solo los cuatro ganadores de cuartos; entre ellos, el orden viene de la tabla general de la primera etapa.</p><div v-for="game in stageGames" :key="game.code" class="position-stage-match"><div class="position-stage-meta"><span>{{ stageLabel(game) }}</span><small>J{{ game.jornada_no }} · {{ dateLabel(game.planned_date) }}</small></div><div class="position-stage-sides"><strong>{{ gameName(game,'home') }}</strong><em>{{ results.get(game.code)?`${results.get(game.code)!.homeGoals}:${results.get(game.code)!.awayGoals}`:'vs' }}</em><strong>{{ gameName(game,'away') }}</strong></div><a v-if="matches.get(game.code)" class="position-match-link" :data-match-list-id="matches.get(game.code)?.match_id" :href="`#/partido/${categoryId}/${matches.get(game.code)!.match_id}`">Abrir partido ›</a></div><a v-if="canManage&&stageTab==='quadrangular'&&championReady" class="position-champion-flyer" :href="`#/flyers/${tournamentId}/champion/${categoryId}`"><Icon name="trophy" />Flyer del campeón</a></section>

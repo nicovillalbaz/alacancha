@@ -54,6 +54,28 @@ test('Copa Caacupé: cada equipo juega una sola vez por jornada programada',()=>
   assert.deepEqual(scheduled.filter(game=>game.jornadaNo===7).map(game=>[game.homeRef,game.awayRef]),[['A2','A3'],['B5','B1'],['B2','B3']]);
 });
 
+test('una jornada del cuadrangular puede conservar su número con la fecha por confirmar',()=>{
+  const games=fcfsPositionPlan.games.map(game=>game.jornadaNo===13?{...game,plannedDate:null}:game);
+  const plan=positionBlueprintSchema.parse({...fcfsPositionPlan,games});
+  assert.deepEqual(plan.games.filter(game=>game.jornadaNo===13).map(game=>game.plannedDate),[null,null]);
+  const invalid=games.map(game=>game.code==='G06'?{...game,plannedDate:null}:game);
+  assert.equal(positionBlueprintSchema.safeParse({...fcfsPositionPlan,games:invalid}).success,false);
+});
+
+test('la general puede ordenar por puntos y diferencia mientras los grupos usan el reglamento de cuartos',()=>{
+  const slots=new Map(['A1','A2','B1','B2'].map(id=>[id,id]));
+  const games:PositionGame[]=[{code:'G01',stage:'groups',homeRef:'A1',awayRef:'A2'},
+    {code:'G02',stage:'groups',homeRef:'A1',awayRef:'B1'},{code:'G03',stage:'groups',homeRef:'A2',awayRef:'B2'}];
+  const results:PositionResult[]=games.map((game,index)=>({code:game.code,homeEntryId:game.homeRef,awayEntryId:game.awayRef,
+    homeGoals:[1,0,5][index],awayGoals:[0,4,0][index],homePenalties:0,awayPenalties:0}));
+  const config={points:{win:2,draw:1,loss:0},advanced:{tiebreakers,generalTableTiebreak:'goal_difference'}} as Parameters<typeof derivePositionCompetition>[3];
+  const state=derivePositionCompetition(slots,games,results,config,{general:new Map([[1,['B1','A2']]])});
+  assert.deepEqual(state.groupA.groups.map(group=>group.teamIds),[['A1'],['A2']]);
+  assert.deepEqual(state.general.groups.slice(0,2),[
+    {position:1,teamIds:['A2','B1'],unresolved:true},{position:3,teamIds:['A1'],unresolved:false},
+  ]);
+});
+
 test('el mismo formato admite seis equipos por grupo sin depender de la Copa',()=>{
   const size=6;
   const otherSlots=new Map(Array.from({length:size*2},(_,index)=>[`${index<size?'A':'B'}${index%size+1}`,`${index<size?'A':'B'}${index%size+1}`] as const));

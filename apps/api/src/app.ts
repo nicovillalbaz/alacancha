@@ -1867,7 +1867,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     if(!state)return fail(404,'BLUEPRINT_NOT_FOUND','No se encontró el formato de esta Copa.');
     const stats=state.rulesPublished&&!summary?await categoryStatistics(pool,organizationId,category):null;
     const names=stats?await playerStatNames(pool,organizationId,stats.players.map(player=>player.registrationId)):new Map();
-    return {competition:state.competition,results:state.results,matches:state.matches,preparedMatches:state.preparedMatches,rulesPublished:state.rulesPublished,players:stats?.players.map(player=>({...player,name:names.get(player.registrationId)?.name||'Jugador',publicName:names.get(player.registrationId)?.publicName||false}))||[],defense:stats?.defense||[],titleTie:state.titleTie,titleTiebreakResolution:state.titleTiebreakResolution,titleExtra:state.titleExtra};
+    return {competition:state.competition,results:state.results,matches:state.matches,preparedMatches:state.preparedMatches,rulesPublished:state.rulesPublished,players:stats?.players.map(player=>({...player,name:names.get(player.registrationId)?.name||'Jugador',publicName:names.get(player.registrationId)?.publicName||false}))||[],defense:stats?.defense||[],titleTie:state.titleTie,titleTiebreakResolution:state.titleTiebreakResolution,generalTableTiebreak:state.generalTableTiebreak,titleExtra:state.titleExtra};
   }
   app.get('/api/v1/organizations/:id/categories/:categoryId/fixture/blueprint', async request => {
     const { id, categoryId } = request.params as { id: string; categoryId: string };
@@ -1943,6 +1943,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       if(!plan)return fail(404,'BLUEPRINT_NOT_FOUND','No se encontró el formato de esta Copa.');
       const raw=await positionCompetitionState(client,organizationId,category,false,input.table==='final',false);
       if(!raw||raw.competition.official.groups!==raw.competition.official.expectedGroups)return fail(409,'GROUP_RESULTS_PENDING',`Esperá las ${raw?.competition.official.expectedGroups??'todas'} actas de la primera etapa.`);
+      if(input.table==='general'&&raw.generalTableTiebreak==='goal_difference')return fail(409,'GENERAL_TABLE_SHARED_POSITION','La tabla general comparte el puesto cuando coinciden los puntos y la diferencia de goles.');
       if(input.table==='final'&&raw.titleTiebreakResolution!=='table')return fail(409,'FINAL_TIEBREAK_NOT_CONFIGURED','El reglamento vigente usa la decisión de partido extra.');
       if(input.table==='final'&&raw.competition.official.quadrangular!==6)return fail(409,'FINAL_RESULTS_PENDING','Esperá las seis actas del cuadrangular final.');
       const table=input.table==='A'?raw.competition.groupA:input.table==='B'?raw.competition.groupB:input.table==='final'?raw.competition.final:raw.competition.general;
@@ -2065,6 +2066,63 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       await client.query('UPDATE fixture_position_blueprints SET revision=revision+1 WHERE id=$1', [plan.id]);
       await audit(client,actor.user_id,organizationId,'fixture.opening_divided',plan.id,'Reparto de apertura',opening,{firstJornadaCodes});
       return { firstJornadaCodes, firstJornada:plan.opening_first_jornada, secondJornada:plan.opening_second_jornada };
+    });
+  });
+  app.patch('/api/v1/organizations/:id/categories/:categoryId/fixture/blueprint/stage-dates', async request => {
+    const {id,categoryId}=request.params as {id:string;categoryId:string};
+    const organizationId=uuid(id), category=uuid(categoryId), actor=await organizationAccess(request,organizationId,true);
+    const input=z.object({expectedRevision:z.number().int().positive(),reason:z.string().trim().min(3).max(300),
+      dates:z.array(z.object({ordinal:z.number().int().min(1).max(999),date:calendarDateSchema.nullable()}).strict()).min(1).max(10),
+    }).strict().parse(request.body);
+    const byDay=new Map(input.dates.map(({ordinal,date})=>[ordinal,date]));
+    if(byDay.size!==input.dates.length)fail(400,'DUPLICATE_STAGE_DAY','Indicá una fecha por jornada.');
+    return transaction(pool,async client=>{
+      await client.query('SELECT id FROM organizations WHERE id=$1 FOR UPDATE',[organizationId]);
+      const {rows:[plan]}=await client.query('SELECT id,revision FROM fixture_position_blueprints WHERE organization_id=$1 AND category_id=$2 FOR UPDATE',[organizationId,category]);
+      if(!plan)fail(404,'BLUEPRINT_NOT_FOUND','No se encontró el plan por posiciones.');
+      if(plan.revision!==input.expectedRevision)fail(409,'DRAW_CHANGED','El fixture cambió. Actualizá antes de guardar.');
+      const {rows:games}=await client.query<{id:string;code:string;jornada_no:number;planned_date:string|null;stage:string}>(`SELECT
+        id,code,jornada_no,planned_date::text,stage FROM fixture_position_games WHERE organization_id=$1 AND blueprint_id=$2
+        AND jornada_no=ANY($3::int[]) ORDER BY ordinal FOR UPDATE`,[organizationId,plan.id,[...byDay.keys()]]);
+      if(games.some(game=>game.stage==='groups')||new Set(games.map(game=>game.jornada_no)).size!==byDay.size){
+        fail(400,'INVALID_STAGE_DAY','Elegí jornadas de cuartos o del cuadrangular de esta categoría.');
+      }
+      const newDates=new Map(games.filter(game=>game.planned_date!==byDay.get(game.jornada_no))
+        .map(game=>[game.id,byDay.get(game.jornada_no)!]));
+      if(!newDates.size)return {revision:plan.revision,changed:false};
+      const {rows:matches}=await client.query(`SELECT m.id,m.position_game_id,m.matchday_id,m.match_date::text date,m.starts_at,m.schedule_revision,
+        EXISTS(SELECT 1 FROM match_records r WHERE r.organization_id=m.organization_id AND r.match_id=m.id) started,
+        EXISTS(SELECT 1 FROM lineup_versions l WHERE l.organization_id=m.organization_id AND l.match_id=m.id AND l.status='approved') approved_lineup
+        FROM draft_matches m WHERE m.organization_id=$1 AND m.category_id=$2 AND m.position_game_id=ANY($3::uuid[])
+        AND m.archived_at IS NULL ORDER BY m.id FOR UPDATE`,[organizationId,category,[...newDates.keys()]]);
+      const moved=matches.filter(match=>match.date!==newDates.get(match.position_game_id));
+      const dayIds=[...new Set(moved.map(match=>match.matchday_id).filter(Boolean))];
+      if(dayIds.length){
+        const {rowCount}=await client.query("SELECT id FROM matchdays WHERE organization_id=$1 AND id=ANY($2::uuid[]) AND status='draft' AND archived_at IS NULL ORDER BY id FOR UPDATE",[organizationId,dayIds]);
+        if(rowCount!==dayIds.length)fail(409,'MATCHDAY_PUBLISHED','Reprogramá los partidos publicados desde Partidos.');
+      }
+      if(moved.some(match=>match.starts_at||match.started||match.approved_lineup)){
+        fail(409,'STAGE_MATCH_SCHEDULED','Revisá los partidos con horario, acta o planilla aprobada desde Partidos.');
+      }
+      for(const [gameId,date] of newDates){
+        await client.query('UPDATE fixture_position_games SET planned_date=$3 WHERE organization_id=$1 AND id=$2',[organizationId,gameId,date]);
+      }
+      for(const match of moved){
+        const revision=match.schedule_revision+1;
+        const date=newDates.get(match.position_game_id);
+        const before={matchdayId:match.matchday_id,date:match.date};
+        await client.query('UPDATE draft_matches SET match_date=$3,schedule_revision=$4 WHERE organization_id=$1 AND id=$2',[organizationId,match.id,date,revision]);
+        await client.query(`INSERT INTO match_schedule_history(id,organization_id,match_id,revision,before_data,after_data,reason,changed_by)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[randomUUID(),organizationId,match.id,revision,JSON.stringify(before),JSON.stringify({...before,date}),input.reason,actor.user_id]);
+      }
+      if(dayIds.length)await client.query('UPDATE matchdays SET revision=revision+1 WHERE organization_id=$1 AND id=ANY($2::uuid[])',[organizationId,dayIds]);
+      const revision=plan.revision+1;
+      await client.query('UPDATE fixture_position_blueprints SET revision=$3 WHERE organization_id=$1 AND id=$2',[organizationId,plan.id,revision]);
+      const prepared=await syncPositionMatches(client,organizationId,category,actor.user_id);
+      const previous=games.filter(game=>newDates.has(game.id)).map(game=>({code:game.code,date:game.planned_date}));
+      await audit(client,actor.user_id,organizationId,'fixture.position_stage_dates_changed',plan.id,input.reason,
+        {revision:plan.revision,games:previous},{revision,dates:input.dates});
+      return {revision,changed:true,prepared:prepared.created};
     });
   });
   app.post('/api/v1/organizations/:id/categories/:categoryId/fixture/phase', async (request, reply) => {

@@ -46,6 +46,7 @@ export interface PositionCompetitionView {
   defense: Array<{entryId:string;played:number;goalsAgainst:number}>;
   titleTie: string[];
   titleTiebreakResolution: 'table' | 'extra_match';
+  generalTableTiebreak: 'same_as_groups' | 'goal_difference';
   titleExtra: {decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;dayStatus:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null;
 }
 
@@ -86,7 +87,9 @@ export function derivePositionCompetition(slots: ReadonlyMap<string,string|null>
   const initial=groupResults.map(ranked);
   const groupA=applyManualOrder(rankStandings(idsA,initial,breakers,new Map(),{includeExternalOpponents:true}),manualOrders.A);
   const groupB=applyManualOrder(rankStandings(idsB,initial,breakers,new Map(),{includeExternalOpponents:true}),manualOrders.B);
-  const general=applyManualOrder(rankStandings(all,initial,breakers),manualOrders.general);
+  const general=rules.advanced?.generalTableTiebreak==='goal_difference'
+    ? rankStandings(all,initial,['goal_difference'])
+    : applyManualOrder(rankStandings(all,initial,breakers),manualOrders.general);
   const completeDraw=idsA.length===groupSize&&idsB.length===groupSize&&new Set(all).size===groupSize*2;
   const expectedGroups=groupSize*groupSize;
   const completeGroups=completeDraw&&groupGames.length===expectedGroups&&groupResults.length===expectedGroups;

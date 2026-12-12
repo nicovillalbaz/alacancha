@@ -1153,6 +1153,25 @@ test('T04/T08: el sorteo completo se publica por versión y queda visible sin se
   assert.equal((await request(adminA,'POST',`${base}/sync`,{})).json().created,4);
   const afterQuarterPairs=(await request(adminA,'GET',`${base}/competition`)).json();
   assert.deepEqual(afterQuarterPairs.competition.participants.MM1,{homeEntryId:entrySlot.get('A1'),awayEntryId:entrySlot.get('B4')});
+  const stageDatesPath=`${base}/stage-dates`, prior=(await request(adminA,'GET',base)).json();
+  const dates={expectedRevision:prior.blueprint.revision,reason:'Reprogramar etapas de prueba',
+    dates:[{ordinal:10,date:'2026-12-14'},{ordinal:13,date:null}]};
+  assert.equal((await request(adminB,'PATCH',stageDatesPath,dates)).statusCode,403);
+  assert.equal((await request(adminA,'PATCH',stageDatesPath,{...dates,dates:[{ordinal:2,date:null}]})).json().code,'INVALID_STAGE_DAY');
+  const stageUpdate=await request(adminA,'PATCH',stageDatesPath,dates);
+  assert.equal(stageUpdate.statusCode,200,stageUpdate.body);
+  assert.equal(stageUpdate.json().revision,dates.expectedRevision+1);
+  assert.equal((await request(adminA,'PATCH',stageDatesPath,dates)).json().code,'DRAW_CHANGED');
+  const stageDraw=await request(adminA,'POST',`${base}/publish-draw`,{expectedRevision:stageUpdate.json().revision});
+  assert.equal(stageDraw.statusCode,200,stageDraw.body);
+  const stageSnapshot=(await app.inject(publicPath)).json().find((row:{category_id:string})=>row.category_id===categoryId).snapshot;
+  assert.deepEqual(stageSnapshot.games.filter((game:{jornada_no:number})=>game.jornada_no===13).map((game:{planned_date:string|null})=>game.planned_date),[null,null]);
+  const sameQuarter=afterQuarterPairs.matches.find((game:{code:string})=>game.code==='MM1').match_id;
+  const {rows:[shifted]}=await pool.query('SELECT match_date::text date,schedule_revision FROM draft_matches WHERE organization_id=$1 AND id=$2',[ids.a,sameQuarter]);
+  assert.deepEqual(shifted,{date:'2026-12-14',schedule_revision:1});
+  const nextDates=await request(adminA,'PATCH',stageDatesPath,{...dates,expectedRevision:stageUpdate.json().revision,dates:[{ordinal:13,date:'2026-12-17'}]});
+  assert.equal(nextDates.statusCode,200,nextDates.body);
+  assert.equal((await request(adminA,'POST',`${base}/publish-draw`,{expectedRevision:nextDates.json().revision})).statusCode,200);
   await createSyntheticActa('MM1',0,1);
   await createSyntheticActa('MM2',1,0);
   await createSyntheticActa('MM3',0,0,4,3);
@@ -1213,13 +1232,15 @@ test('T04/T08: el sorteo completo se publica por versión y queda visible sin se
   assert.equal(otherOrg.json().titleExtra,undefined);
 
   const rulesPath=`/organizations/${ids.a}/categories/${categoryId}/rules`;
-  const newRules={...edited.json().rules,advanced:{...edited.json().rules.advanced,titleTiebreakResolution:'table',
+  const newRules={...edited.json().rules,advanced:{...edited.json().rules.advanced,titleTiebreakResolution:'table',generalTableTiebreak:'goal_difference',
     tiebreakers:['head_to_head_result_two_teams','wins_two_teams','goal_difference_by_tie_size','group_goals_for','goal_average_nearest_one','manual_draw']}};
   const nextRule=await request(adminA,'POST',`${rulesPath}/draft`,{rules:newRules,expectedRevision:confirmed.json().revision,reason:'Aplicar desempate por clasificación'});
   assert.equal(nextRule.statusCode,200,nextRule.body);
   assert.equal((await request(adminA,'POST',`${rulesPath}/publish`,{expectedRevision:nextRule.json().revision,reason:'Reglamento actualizado de prueba',fixedFormatConfirmed:true})).statusCode,200);
   const awaitingDraw=(await request(adminA,'GET',`${base}/competition`)).json();
   assert.equal(awaitingDraw.titleTiebreakResolution,'table');
+  assert.equal(awaitingDraw.generalTableTiebreak,'goal_difference');
+  assert.equal((await request(adminA,'POST',`${base}/tiebreak`,{table:'general',position:1,entryOrder:[entrySlot.get('A2'),entrySlot.get('B4')]})).json().code,'GENERAL_TABLE_SHARED_POSITION');
   assert.deepEqual(awaitingDraw.titleTie,[]);
   assert.equal(awaitingDraw.competition.final.groups[0].unresolved,true);
   assert.equal((await request(adminA,'POST',extraPath,{decision:'extra',homeEntryId:titlePair[0],awayEntryId:titlePair[1]})).json().code,'TITLE_TIE_NOT_READY');

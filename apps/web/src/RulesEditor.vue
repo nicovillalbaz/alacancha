@@ -221,6 +221,12 @@ function setTitleTiebreakResolution(resolution: 'table' | 'extra_match') {
   next.advanced.titleTiebreakResolution = resolution;
   emit('update:modelValue', next);
 }
+function setGeneralTableTiebreak(tiebreak: 'same_as_groups' | 'goal_difference') {
+  const next = copy();
+  if (!next.advanced) return;
+  next.advanced.generalTableTiebreak = tiebreak;
+  emit('update:modelValue', next);
+}
 type CardBoolean = 'yellowCards' | 'redCards' | 'secondYellowRed' | 'redReviewRequired';
 function setCard(key: CardBoolean, value: boolean) {
   const next = copy(); if (!next.advanced) return;
@@ -330,6 +336,10 @@ function walkoverNumber(key: 'winnerGoals' | 'loserGoals' | 'winnerPoints' | 'lo
       <div v-if="lockedFormat" class="choices grid" role="group" aria-label="Definición del título">
         <button type="button" class="choice" :disabled="disabled" :aria-pressed="modelValue.advanced.titleTiebreakResolution==='table'" @click="setTitleTiebreakResolution('table')">Título por clasificación</button>
         <button type="button" class="choice" :disabled="disabled" :aria-pressed="modelValue.advanced.titleTiebreakResolution!=='table'" @click="setTitleTiebreakResolution('extra_match')">Permitir partido extra</button>
+      </div>
+      <div v-if="lockedFormat" class="choices grid" role="group" aria-label="Desempate de la tabla general">
+        <button type="button" class="choice" :disabled="disabled" :aria-pressed="modelValue.advanced.generalTableTiebreak!=='goal_difference'" @click="setGeneralTableTiebreak('same_as_groups')">Aplicar criterios de los grupos</button>
+        <button type="button" class="choice" :disabled="disabled" :aria-pressed="modelValue.advanced.generalTableTiebreak==='goal_difference'" @click="setGeneralTableTiebreak('goal_difference')">Aplicar solo diferencia de goles</button>
       </div>
     </div>
     <div><h2>Períodos</h2><p class="small muted">Podés cambiar nombres y duraciones, o agregar tiempo extra.</p></div>
