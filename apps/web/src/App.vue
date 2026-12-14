@@ -2216,10 +2216,13 @@ onUnmounted(() => { cancelFixtureReads(); organizerImages.clear(); routeEpoch++;
             <button v-if="canManageTournaments()" type="button" class="btn primary" :disabled="busy || !online" @click="startCapture(true)">Cargar en vivo</button>
             <button type="button" class="btn" :class="{primary:!canManageTournaments()}" :disabled="busy" @click="startCapture()">{{ capturePreview.day.status==='draft'?'Publicar jornada y cargar':'Cargar partido' }}</button>
           </div><a v-if="selectedTournament && canManageTournaments()" class="btn match-preview-edit" :href="`#/torneo/${selectedTournament.id}/fixture/${capturePreview.day.id}/${capturePreview.match.id}`"><Icon name="edit" />Editar en Fixture</a></section>
-        <section v-else-if="!capture && canCaptureMatch && !captureStartBlocked && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(parts[2]||'')" class="action-grid">
-          <button v-if="canManageTournaments()" type="button" class="btn primary" :disabled="busy || !online" @click="startCapture(true)">Cargar en vivo</button>
-          <button type="button" class="btn" :class="{primary:!canManageTournaments()}" :disabled="busy" @click="startCapture()">Cargar partido</button>
+        <section v-else-if="!capture && loading">
+          <p v-if="loadingVisual" class="small muted" role="status">Cargando partido…</p>
         </section>
+        <section v-else-if="!capture && !canManageTournaments() && canCaptureMatch && !captureStartBlocked" class="action-grid">
+          <button type="button" class="btn primary" :disabled="busy" @click="startCapture()">Cargar partido</button>
+        </section>
+        <section v-else-if="!capture && canManageTournaments()" class="notice neutral">Programá el partido en una jornada para habilitar la carga.</section>
         <section v-else-if="!capture && matchAssignments.some(item=>item.match_id===parts[2]&&item.day_status!=='published')" class="notice neutral">La jornada todavía no está publicada. El organizador puede habilitarla desde el partido.</section>
         <section v-else-if="!capture" class="notice neutral">Este partido todavía no tiene carga abierta. El planillero asignado puede iniciarla.</section>
         <template v-else>
