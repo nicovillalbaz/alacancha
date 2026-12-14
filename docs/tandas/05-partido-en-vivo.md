@@ -6,6 +6,8 @@
 
 **Incremento del 16/11/2026:** el organizador puede crear un jugador con solo nombre y apellido desde la selección de autor de un evento y registrar la acción inmediatamente. El alta queda como borrador privado del equipo y se incorpora al plantel congelado de ese partido solo cuando no había planilla aprobada para ese lado. La fecha de nacimiento no se exige. El nombre público del goleador conserva su autorización individual; buena fe y elegibilidad no se aprueban automáticamente. Pendiente revisión física en teléfono.
 
+**Incremento del 14/12/2026.** La carga en vivo del organizador usa el editor de eventos existente y la publicación de la Fecha. Los cambios confirmados se difunden por el canal público y la ficha muestra «En vivo». Una edición publica conjuntamente la anulación y el reemplazo. El cierre confirma el acta con la revisión de eventos que vio el organizador y aplica las reglas vigentes de clasificación y disciplina.
+
 ## Dependencias
 
 T03: planillas/elegibilidad; T04: partido y jornada publicada. Sin esas fuentes la pantalla sería solo un prototipo.

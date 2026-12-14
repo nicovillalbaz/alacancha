@@ -78,8 +78,8 @@ const tabs=computed(()=>[
 const readPublic = createPublicReads();
 const matchDetail = ref<PublicFixtureMatchDetail|null>(null);
 const matchLoading = ref(false), matchError = ref(false), matchRetry = ref(0);
-watch([() => props.organization?.id, () => selectedMatch.value?.id, () => props.resultsRevision, matchRetry],
-  async ([org,id,revision,attempt], previous, onCleanup) => {
+watch([() => props.organization?.id, () => selectedMatch.value?.id, () => props.resultsRevision, () => selectedMatch.value?.result?.revision, matchRetry],
+  async ([org,id,revision,liveRevision,attempt], previous, onCleanup) => {
     if (org!==previous?.[0] || id!==previous?.[1]) matchDetail.value = null;
     matchError.value = false;
     matchLoading.value = !!org && !!id;
@@ -87,7 +87,7 @@ watch([() => props.organization?.id, () => selectedMatch.value?.id, () => props.
     let active = true;
     onCleanup(() => { active = false; });
     try {
-      const days = await readPublic<{matches:PublicFixtureMatchDetail[]}[]>(`/organizations/${org}/fixture?partido=${id}`, `${revision}:${attempt}`);
+      const days = await readPublic<{matches:PublicFixtureMatchDetail[]}[]>(`/organizations/${org}/fixture?partido=${id}`, `${revision}:${liveRevision??''}:${attempt}`);
       if (active) {
         matchDetail.value = days[0]?.matches.find(match=>match.id===id) || null;
         matchError.value = !matchDetail.value;
@@ -290,8 +290,11 @@ const matchSections=computed<PublicMatchSection[]>(()=>{
 const selectedMatchView=computed(()=>{
   const match=selectedMatch.value;
   if(match){
-    const item=officialMatchItem(match);
-    return {...item,title:matchTitle(match),score:match.result?.score,
+    const fromDetail=matchDetail.value?.id===match.id?matchDetail.value.result:null;
+    const detailIsNewer=(fromDetail?.revision??-1)>(match.result?.revision??-1);
+    const result=fromDetail?.status==='official'||(detailIsNewer&&match.result?.status!=='official')?fromDetail:match.result??fromDetail;
+    const item=officialMatchItem({...match,result});
+    return {...item,title:matchTitle(match),score:result?.score,
       metadata:[match.match_date?announcedDate(match.match_date):'Fecha pendiente',match.match_time,matchDetail.value?.venue_name].filter(Boolean).join(' · ')};
   }
   const announcedMatch=selectedAnnouncedMatch.value;

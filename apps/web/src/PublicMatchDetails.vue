@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { PublicMatchPlayer } from '@torneos/shared';
+import type { PublicMatchPlayer, PublicMatchStatus } from '@torneos/shared';
 import type { PublicMatchEvent } from './public-reads.ts';
 import type { PublicDisplayTeam } from './public-display.ts';
 import Icon from './Icon.vue';
@@ -17,7 +17,7 @@ const props = defineProps<{
   title: string;
   organizationId?: string;
   publicDraw?: boolean;
-  state?: 'official' | 'provisional';
+  state?: PublicMatchStatus;
   score?: { home: number; away: number };
   metadata?: string;
   shootout?: string;
@@ -45,7 +45,7 @@ const teams = computed(() => (['home', 'away'] as const).map(side => ({
     <h1>{{ title }}</h1>
   </header>
   <section class="match-details-scoreboard" aria-label="Marcador">
-    <p class="match-details-state">{{ state==='official' ? 'Resultado oficial' : state==='provisional' ? 'Provisional' : 'Partido' }}</p>
+    <p class="match-details-state">{{ state==='official' ? 'Resultado oficial' : state==='live' ? 'En vivo' : state==='provisional' ? 'Provisional' : 'Partido' }}</p>
     <div class="match-details-score">
       <template v-for="(team,index) in [home,away]" :key="index">
         <b v-if="index===1" class="match-score-number"><template v-if="score">{{ score.home }}<span>:</span>{{ score.away }}</template><template v-else>—</template></b>

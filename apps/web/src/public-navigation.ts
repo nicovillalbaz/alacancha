@@ -1,4 +1,5 @@
 import { isPublicSection, publicSectionMetadata } from '@torneos/shared/public-sections';
+import type { PublicMatchStatus } from '@torneos/shared';
 import { rememberListScroll } from './match-list-navigation.ts';
 import { closeOwnDetail, moveWithinApp } from './navigation-entry.ts';
 
@@ -7,7 +8,7 @@ export type TeamMatch = {
   kind: 'partido' | 'cruce'; id: string; home: string; away: string;
   homeEntryId?: string|null; awayEntryId?: string|null;
   date?: string | null; time?: string | null; round: string;
-  status?: 'official' | 'provisional'; score?: string;
+  status?: PublicMatchStatus; score?: string;
 };
 
 export function plainPublicClick(event: MouseEvent) {

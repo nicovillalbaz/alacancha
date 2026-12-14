@@ -11,7 +11,7 @@ const props = defineProps<{ match: PublicMatchListItem; organizationId?: string;
 const emit = defineEmits<{ open: []; openTeam: [entryId: string] }>();
 const href = computed(() => publicSectionHref('partidos',props.match.detail));
 const state = computed(() => props.match.status === 'official' ? 'Final' : props.match.status === 'provisional' ? 'Provisional'
-  : props.match.time || (!props.match.date ? 'Fecha pendiente' : ''));
+  : props.match.status === 'live' ? 'En vivo' : props.match.time || (!props.match.date ? 'Fecha pendiente' : ''));
 function activate(event: MouseEvent) {
   if (!plainPublicClick(event)) return;
   event.preventDefault();
@@ -20,7 +20,7 @@ function activate(event: MouseEvent) {
 </script>
 
 <template>
-  <component :is="teamLinks?'div':'a'" :href="teamLinks?undefined:href" class="public-match-row" :class="{'is-final':match.status==='official'}"
+  <component :is="teamLinks?'div':'a'" :href="teamLinks?undefined:href" class="public-match-row" :class="{'is-final':match.status==='official','is-live':match.status==='live'}"
     :data-match-list-id="match.detail.id" @click="activate">
     <span class="match-row-meta">
       <strong v-if="state">{{ state }}</strong>
@@ -56,6 +56,7 @@ function activate(event: MouseEvent) {
 a.match-row-score{min-height:44px}
 .match-row-score small{font-size:.62rem}
 .is-final .match-row-score{background:#102d29;color:#fff}
+.is-live .match-row-meta strong{color:#08664a}
 .match-row-arrow{width:13px;color:#719084}
 @media(max-width:480px){
   .public-match-row{grid-template-columns:minmax(0,1fr) 50px minmax(0,1fr);row-gap:6px;min-height:76px}

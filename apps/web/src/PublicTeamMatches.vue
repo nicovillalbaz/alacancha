@@ -36,7 +36,7 @@ function open(event: MouseEvent, match: TeamMatch) {
           <small>{{ match.round }} · <time v-if="match.date" :datetime="match.date">{{ announcedDate(match.date) }}</time><template v-else>Fecha pendiente</template><template v-if="match.time"> · {{ match.time }}</template></small>
         </span>
         <a :href="href(match)" class="team-match-open" :aria-label="`Ver partido: ${match.home} contra ${match.away}`" @click="open($event,match)">
-          <span v-if="match.score" class="team-match-score"><b>{{ match.score }}</b><small>{{ match.status === 'official' ? 'Final' : 'Provisional' }}</small></span>
+          <span v-if="match.score" class="team-match-score"><b>{{ match.score }}</b><small>{{ match.status === 'official' ? 'Final' : match.status === 'live' ? 'En vivo' : 'Provisional' }}</small></span>
           <Icon name="arrow" />
         </a>
       </div>

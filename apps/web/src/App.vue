@@ -17,6 +17,7 @@ import {createOrganizerImages, organizerImagesKey} from './organizer-images.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import type {PublicVisitReport} from '@torneos/shared';
 import { queueMatchEvent,queuedMatchEvents,removeQueuedMatchEvent,type QueuedMatchEvent } from './offline-events.ts';
+import type { MatchEventInput } from '@torneos/shared';
 
 const RulesEditor = lazyScreen(() => import('./RulesEditor.vue'));
 const BracketView = lazyScreen(() => import('./BracketView.vue'));
@@ -199,7 +200,7 @@ watch(
 const actaReason=ref(''),overrideSignoffs=ref(false),captureHistory=ref<Array<{id:string;version:number;kind:string;event_revision:number;reason:string;actor:string;created_at:string;signoffs:number}>>([]);
 const matchAssignments=ref<MatchAssignment[]>([]),operators=ref<OperatorSummary[]>([]),operatorDraft=reactive({name:'',username:''}),operatorInvitation=ref<LinkResult|null>(null),assignmentDraft=reactive({membershipId:'',duty:'capture' as 'capture'|'review',reason:''}),assignmentReasons=reactive<Record<string,string>>({});
 const pendingCapture = ref<{ key: string; id: string } | null>(null);
-const pendingCaptureUndo = ref<{ eventId: string; id: string } | null>(null);
+const captureEdit = ref<{ eventId: string; registrationId: string | null } | null>(null);
 const queuedCapture=ref<QueuedMatchEvent[]>([]),queueError=ref('');
 const teamActa=ref<{view:MatchCaptureView;submissionId:string|null;signed:boolean;approvedVersion:number|null}|null>(null);
 const disciplineCases=ref<DisciplineCase[]>([]),disciplineNotices=ref<Array<{id:string;case_id:string;kind:string;read_at:string|null}>>([]),fineCatalog=ref<FineCatalogItem[]>([]),privateStats=ref<PrivateStats|null>(null);
@@ -491,7 +492,7 @@ function openTeamAction(action: 'admin'|'commission'|'staff'|'category') { teamA
 function selectedNav(path: string) { return parts.value[0] === path || (path === 'torneos' && ['nuevo-torneo', 'torneo', 'nueva-categoria', 'categoria', 'fixture', 'programar', 'partido', 'flyers', 'flyer-settings', 'nuevo-equipo', 'equipo', 'buena-fe', 'nuevo-jugador', 'jugador'].includes(parts.value[0])) || (path === 'equipos' && ['nuevo-equipo', 'equipo', 'buena-fe', 'nuevo-jugador', 'jugador', 'disciplina'].includes(parts.value[0])) || (path === 'administradores' && ['administrador', 'acceso-administrador', 'invitar', 'recuperar', 'nueva-organizacion'].includes(parts.value[0])) || (path === 'organizaciones' && ['organizacion', 'estado-organizacion'].includes(parts.value[0])); }
 function navPath(path: string) { return path === 'organizacion' && user.value?.organizationId ? `organizacion/${user.value.organizationId}` : path === 'organizacion' ? 'organizaciones' : path; }
 function notify(message: string) { success.value = message; clearTimeout(toastTimer); toastTimer = setTimeout(() => { success.value = ''; }, 4500); }
-function clearPrivate() { panelListState.clear(); clearQuickPlayerDrafts(); positionRankings.value=null; positionRankingsFailure.value=''; if (history.state?.matchList || history.state?.appDetail) history.replaceState(null,''); cancelFixtureReads(); organizerImages.clear(); organizerReads.invalidate(); workspaceTeams.value=[]; workspaceMatchdays.value=[]; workspaceScores.value={}; workspaceOfficialMatchIds.value=[]; lastTournamentId.value = ''; queuedCapture.value=[]; queueError.value=''; reviewTasks.value=[]; reviewHasMore.value=false; disciplineCases.value=[]; disciplineNotices.value=[]; fineCatalog.value=[]; privateStats.value=null; standingAdjustments.value=[]; disciplineServiceHistory.value=[]; selectedDisciplineCaseId.value=''; Object.keys(sessionStorage).filter((key) => key.startsWith('torneos-rule-draft:')).forEach((key) => sessionStorage.removeItem(key)); capture.value = null; pendingCapture.value = null; pendingCaptureUndo.value = null; fixture.value = { phase: null, rounds: [], groups: [], bracket: [] }; fixtureTie.value=null; referees.value=[]; newRefereeName.value=''; refereeArchiveReason.value=''; matchdays.value = []; scheduleMatchId.value = ''; schedulePreview.value = null; matchdayPreview.value = null; draftMatches.value = []; lineupVersions.value = []; lineupSearch.value = ''; importRows.value = []; importToken.value = ''; importBatches.value = []; organizationEpoch++; members.value = []; organizations.value = []; organization.value = null; tournaments.value = []; tournamentResources.value = { venues: [], sponsors: [] }; teams.value = []; allOriginTeams.value = []; players.value = []; goodFaithVersions.value = []; playerEvidence.value = { documents: [], movements: [], restrictions: [] }; eligibility.value = null; categories.value = []; activity.value = []; generatedLink.value = null; createResult.value = null; teamLink.value = null; Object.keys(accessDrafts).forEach((key) => delete accessDrafts[key]); Object.keys(brandDrafts).forEach((key) => delete brandDrafts[key]); Object.keys(ruleDrafts).forEach((key) => delete ruleDrafts[key]); Object.keys(teamConfirmReasons).forEach((key) => delete teamConfirmReasons[key]); Object.keys(teamPublishReasons).forEach((key) => delete teamPublishReasons[key]); Object.keys(resourceReasons).forEach((key) => delete resourceReasons[key]); Object.keys(adminRevokeReasons).forEach((key) => delete adminRevokeReasons[key]); search.value = ''; organizationSearch.value = ''; playerSearch.value = ''; goodFaithSubmitReason.value = ''; goodFaithReviewReason.value = ''; statusFilter.value = 'Todos'; resetPlayerDraft(); Object.assign(venueDraft, { name: '', city: '' }); Object.assign(sponsorDraft, { name: '', city: '' }); Object.assign(createDraft, { name: '', administratorName: '', username: '' }); Object.assign(tournamentDraft, { name: '', editionName: '', categoryName: '', timezone: 'America/Asuncion', preset: 'F5', teamLimit: null, rules: suggestedRules(), paymentRates:{yellowGuaranies:0,redGuaranies:0,customCardRates:{}} }); quickCardOpen.value=false; Object.assign(quickCard,{name:'',color:'#2278C7',suspensionMatches:0,amountGuaranies:0}); Object.assign(categoryDraft, { editionName: '', categoryName: '', preset: 'F5', teamLimit: null, rules: suggestedRules() }); Object.assign(teamDraft, { name: '', color: '#165D46', categoryId: '' }); Object.assign(teamAdminDraft, { entryId: '', name: '', username: '' }); Object.assign(commissionDraft, { entryId: '', name: '', role: '', validFrom: '', validUntil: '' }); Object.assign(staffDraft, { entryId: '', name: '', role: '' }); wizardStep.value = 1; categoryStep.value = 1; tournamentRequestId.value = crypto.randomUUID(); categoryRequestId.value = crypto.randomUUID(); teamRequestId.value = crypto.randomUUID(); }
+function clearPrivate() { panelListState.clear(); clearQuickPlayerDrafts(); positionRankings.value=null; positionRankingsFailure.value=''; if (history.state?.matchList || history.state?.appDetail) history.replaceState(null,''); cancelFixtureReads(); organizerImages.clear(); organizerReads.invalidate(); workspaceTeams.value=[]; workspaceMatchdays.value=[]; workspaceScores.value={}; workspaceOfficialMatchIds.value=[]; lastTournamentId.value = ''; queuedCapture.value=[]; queueError.value=''; reviewTasks.value=[]; reviewHasMore.value=false; disciplineCases.value=[]; disciplineNotices.value=[]; fineCatalog.value=[]; privateStats.value=null; standingAdjustments.value=[]; disciplineServiceHistory.value=[]; selectedDisciplineCaseId.value=''; Object.keys(sessionStorage).filter((key) => key.startsWith('torneos-rule-draft:')).forEach((key) => sessionStorage.removeItem(key)); capture.value = null; pendingCapture.value = null; captureEdit.value = null; fixture.value = { phase: null, rounds: [], groups: [], bracket: [] }; fixtureTie.value=null; referees.value=[]; newRefereeName.value=''; refereeArchiveReason.value=''; matchdays.value = []; scheduleMatchId.value = ''; schedulePreview.value = null; matchdayPreview.value = null; draftMatches.value = []; lineupVersions.value = []; lineupSearch.value = ''; importRows.value = []; importToken.value = ''; importBatches.value = []; organizationEpoch++; members.value = []; organizations.value = []; organization.value = null; tournaments.value = []; tournamentResources.value = { venues: [], sponsors: [] }; teams.value = []; allOriginTeams.value = []; players.value = []; goodFaithVersions.value = []; playerEvidence.value = { documents: [], movements: [], restrictions: [] }; eligibility.value = null; categories.value = []; activity.value = []; generatedLink.value = null; createResult.value = null; teamLink.value = null; Object.keys(accessDrafts).forEach((key) => delete accessDrafts[key]); Object.keys(brandDrafts).forEach((key) => delete brandDrafts[key]); Object.keys(ruleDrafts).forEach((key) => delete ruleDrafts[key]); Object.keys(teamConfirmReasons).forEach((key) => delete teamConfirmReasons[key]); Object.keys(teamPublishReasons).forEach((key) => delete teamPublishReasons[key]); Object.keys(resourceReasons).forEach((key) => delete resourceReasons[key]); Object.keys(adminRevokeReasons).forEach((key) => delete adminRevokeReasons[key]); search.value = ''; organizationSearch.value = ''; playerSearch.value = ''; goodFaithSubmitReason.value = ''; goodFaithReviewReason.value = ''; statusFilter.value = 'Todos'; resetPlayerDraft(); Object.assign(venueDraft, { name: '', city: '' }); Object.assign(sponsorDraft, { name: '', city: '' }); Object.assign(createDraft, { name: '', administratorName: '', username: '' }); Object.assign(tournamentDraft, { name: '', editionName: '', categoryName: '', timezone: 'America/Asuncion', preset: 'F5', teamLimit: null, rules: suggestedRules(), paymentRates:{yellowGuaranies:0,redGuaranies:0,customCardRates:{}} }); quickCardOpen.value=false; Object.assign(quickCard,{name:'',color:'#2278C7',suspensionMatches:0,amountGuaranies:0}); Object.assign(categoryDraft, { editionName: '', categoryName: '', preset: 'F5', teamLimit: null, rules: suggestedRules() }); Object.assign(teamDraft, { name: '', color: '#165D46', categoryId: '' }); Object.assign(teamAdminDraft, { entryId: '', name: '', username: '' }); Object.assign(commissionDraft, { entryId: '', name: '', role: '', validFrom: '', validUntil: '' }); Object.assign(staffDraft, { entryId: '', name: '', role: '' }); wizardStep.value = 1; categoryStep.value = 1; tournamentRequestId.value = crypto.randomUUID(); categoryRequestId.value = crypto.randomUUID(); teamRequestId.value = crypto.randomUUID(); }
 async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const anonymous = path.startsWith('/public/');
   const csrfToken = user.value?.csrfToken;
@@ -893,7 +894,7 @@ async function loadCapture() {
   const epoch=routeEpoch, matchId=parts.value[2], scope=user.value;
   const active=()=>epoch===routeEpoch&&parts.value[0]==='partido'&&parts.value[2]===matchId&&user.value?.csrfToken===scope?.csrfToken;
   if(capture.value?.matchId!==matchId)capture.value = null;
-  capturePreview.value=canManageTournaments()?matchPreview(matchId):null; captureStartBlocked.value=false; pendingCapture.value = null; pendingCaptureUndo.value = null; lastCaptureTap = { key: '', at: 0 };
+  capturePreview.value=canManageTournaments()?matchPreview(matchId):null; captureStartBlocked.value=false; pendingCapture.value = null; captureEdit.value = null; lastCaptureTap = { key: '', at: 0 };
   queuedCapture.value=[];queueError.value='';captureHistory.value=[];captureHistoryOpen.value=false;capturePeopleOpen.value=false;capturePeopleError.value='';operators.value=[];matchAssignments.value=[];
   privateMatchStream?.close();privateMatchStream=null;
   if (!scope?.organizationId || !matchId) return;
@@ -947,7 +948,8 @@ function watchCaptureChanges(){
   source.addEventListener('changed',(event: MessageEvent)=>{
     if (source !== privateMatchStream || !capture.value) return;
     const change = JSON.parse(event.data) as { kind: string; revision?: number };
-    if (change.revision !== undefined && change.revision <= capture.value.revision && change.kind === 'match.provisional') return;
+    if (change.revision !== undefined && change.revision <= capture.value.revision &&
+      (change.kind === 'match.provisional' || (change.kind === 'match.live' && capture.value.live))) return;
     if (streamRefresh) clearTimeout(streamRefresh);
     streamRefresh = setTimeout(() => { if (source === privateMatchStream) void refreshCaptureView(); }, 100);
   });
@@ -1027,24 +1029,45 @@ async function createOperator(){if(!user.value?.organizationId)return;await perf
 async function assignMatch(){if(!user.value?.organizationId||!parts.value[2])return;await perform(async()=>{await api(`/organizations/${user.value!.organizationId}/matches/${parts.value[2]}/assignments`,'POST',assignmentDraft);await loadMatchAssignments();notify('Asignación guardada.');});}
 async function revokeMatchAssignment(assignmentId:string){if(!user.value?.organizationId||!parts.value[2])return;await perform(async()=>{await api(`/organizations/${user.value!.organizationId}/matches/${parts.value[2]}/assignments/${assignmentId}/revoke`,'POST',{reason:assignmentReasons[assignmentId]});await loadMatchAssignments();notify('Asignación revocada.');});}
 async function actaAction(action:'submit'|'approve'|'reject'|'reopen'){if(!capture.value||!user.value?.organizationId)return;await perform(async()=>{const result=await api<MatchCaptureView|{record:MatchCaptureView;bracketReassigned?:number;correctedMatchdays?:number}>(`/organizations/${user.value!.organizationId}/matches/${capture.value!.matchId}/acta/${action}`,'POST',action==='approve'?{reason:actaReason.value,overrideSignoffs:overrideSignoffs.value}:{reason:actaReason.value});applyOfficialCapture('record' in result?result.record:result);await loadCaptureHistory();actaReason.value='';notify(action==='submit'?'Acta enviada para revisión.':action==='approve'?(('bracketReassigned' in result)&&result.bracketReassigned?'Resultado oficial publicado. El clasificado fue actualizado en los cruces siguientes. Revisá los cruces y las Fechas afectadas.':'Resultado oficial publicado.'):action==='reject'?'Acta devuelta para corrección.':'Acta abierta para rectificación.');});}
-async function startCapture() {
-  if (!user.value?.organizationId || !parts.value[2]) return;
+async function startCapture(live = false) {
+  const scope=user.value,matchId=parts.value[2];
+  if (!scope?.organizationId || !matchId) return;
   await perform(async () => {
     if(capturePreview.value?.day.status==='draft'&&canManageTournaments()){
       const dayId=capturePreview.value.day.id;
-      const preview=await api<{revision:number;missing:string[]}>(`/organizations/${user.value!.organizationId}/matchdays/${dayId}/preview`);
+      const preview=await api<{revision:number;missing:string[]}>(`/organizations/${scope.organizationId}/matchdays/${dayId}/preview`);
       if(preview.missing.length)throw new Error(preview.missing.join(' '));
-      await api(`/organizations/${user.value!.organizationId}/matchdays/${dayId}/publish`,'POST',{expectedRevision:preview.revision,reason:'Jornada confirmada al abrir la carga del partido'});
-      capturePreview.value.day.status='published';
+      await api(`/organizations/${scope.organizationId}/matchdays/${dayId}/publish`,'POST',{expectedRevision:preview.revision,reason:'Jornada confirmada al abrir la carga del partido'});
+      if(capturePreview.value?.day.id===dayId)capturePreview.value.day.status='published';
     }
-    capture.value = await api<MatchCaptureView>(`/organizations/${user.value!.organizationId}/matches/${parts.value[2]}/record/start`, 'POST', {});
-    captureTeamId.value = capture.value.home.entryId;
-
+    const result=await api<MatchCaptureView>(`/organizations/${scope.organizationId}/matches/${matchId}/record/start`, 'POST', {live});
+    if (parts.value[0]!=='partido'||parts.value[2]!==matchId||user.value?.csrfToken!==scope.csrfToken) return;
+    applyOfficialCapture(result);
+    if(capturePreview.value?.match.id===matchId)capturePreview.value.match.acta_status=result.status;
+    if (![result.home.entryId,result.away.entryId].includes(captureTeamId.value)) captureTeamId.value=result.home.entryId;
     watchCaptureChanges();
-    notify('Partido listo para cargar.');
+    notify(result.live?'El partido ya está en vivo.':'Partido listo para cargar.');
   });
 }
-async function publishCaptureResult(){if(!capture.value||!user.value?.organizationId||queuedCapture.value.length)return;await perform(async()=>{const root=`/organizations/${user.value!.organizationId}/matches/${capture.value!.matchId}/acta`;if(capture.value!.status==='capturing')await api(root+'/submit','POST',{reason:'Resultado cargado por el organizador'});const result=await api<{record:MatchCaptureView}>(root+'/approve','POST',{reason:'Resultado confirmado por el organizador',overrideSignoffs:true});applyOfficialCapture(result.record);await loadCaptureHistory();notify('Resultado oficial publicado.');});}
+async function publishCaptureResult(){
+  const view=capture.value,organizationId=user.value?.organizationId;
+  if(!view||!organizationId||queuedCapture.value.length||captureEdit.value)return;
+  await perform(async()=>{
+    const root=`/organizations/${organizationId}/matches/${view.matchId}/acta`;
+    const reason='Resultado confirmado por el organizador';
+    if(!view.live&&view.status==='capturing')await api(root+'/submit','POST',{reason:'Resultado cargado por el organizador'});
+    try {
+      const result=await api<{record:MatchCaptureView}>(view.live?root+'/finalize-live':root+'/approve','POST',
+        view.live?{reason,expectedRevision:view.revision}:{reason,overrideSignoffs:true});
+      applyOfficialCapture(result.record);
+      await loadCaptureHistory();
+      notify(view.live?'Partido finalizado.':'Resultado oficial publicado.');
+    } catch(cause) {
+      await refreshCaptureView();
+      throw cause;
+    }
+  });
+}
 const capturePlayers = computed(() => {
   const match = capture.value;
   if (!match) return [];
@@ -1073,32 +1096,64 @@ function matchGoals(side:'home'|'away'){
   const entryId=capture.value[side].entryId;
   return capture.value.events.filter(event=>['goal','penalty','own_goal'].includes(event.kind)&&!voided.has(event.id)&&(event.kind==='own_goal'?event.teamEntryId!==entryId:event.teamEntryId===entryId)).map(event=>({id:event.id,name:event.registrationId?capturePlayerName(event.registrationId):'Sin autor',kind:event.kind,period:event.period}));
 }
+const canRecordWithoutAuthor = computed(() => ['goal','penalty','penalty_miss','own_goal','shootout_goal','shootout_miss','incident'].includes(captureKind.value));
+const captureEventReady = computed(() =>
+  (captureKind.value!=='substitution'||!!captureRelatedRegistrationId.value) &&
+  (captureKind.value!=='custom_card'||!!captureCardCode.value) &&
+  (captureKind.value!=='incident'||captureIncidentNote.value.trim().length>=3));
+const captureEditReady = computed(() => {
+  const edit=captureEdit.value;
+  if (!edit || !captureEventReady.value) return false;
+  if (edit.registrationId===null) return canRecordWithoutAuthor.value;
+  return (captureKind.value!=='substitution'||edit.registrationId!==captureRelatedRegistrationId.value) &&
+    capturePlayers.value.some(player=>player.registrationId===edit.registrationId);
+});
+function captureEventInput(clientEventId: string, registrationId: string | null): MatchEventInput {
+  const kind=captureKind.value;
+  return {
+    clientEventId,kind,teamEntryId:captureTeamId.value,registrationId,
+    cardCode:kind==='custom_card'?captureCardCode.value:null,
+    relatedRegistrationId:kind==='substitution'?captureRelatedRegistrationId.value||null:null,
+    incidentNote:kind==='incident'?captureIncidentNote.value.trim()||null:null,
+    windowNo:kind==='substitution'&&captureWindowNo.value?Number(captureWindowNo.value):null,
+    period:capturePeriod.value,minute:!capturePeriod.value||captureMinute.value===''?null:Number(captureMinute.value),
+    ...(captureEdit.value?{replacesEventId:captureEdit.value.eventId}:{}),
+  };
+}
+function selectCaptureTeam(entryId: string) {
+  if (captureTeamId.value===entryId) return;
+  captureTeamId.value=entryId;
+  captureRelatedRegistrationId.value='';
+  if (captureEdit.value) captureEdit.value.registrationId=null;
+}
+function chooseCaptureAuthor(registrationId: string | null) {
+  if (captureEdit.value) captureEdit.value.registrationId=registrationId;
+  else void addCaptureEvent(registrationId);
+}
+function captureChangePending(eventId: string) {
+  return queuedCapture.value.some(item=>item.voidEventId
+    ? item.voidEventId===eventId
+    : 'replacesEventId' in item.payload && item.payload.replacesEventId===eventId);
+}
 async function addCaptureEvent(registrationId: string | null) {
-  if (!capture.value || !user.value?.organizationId || !captureTeamId.value || capture.value.status!=='capturing') return;
-  const payload = { kind: captureKind.value, teamEntryId: captureTeamId.value, registrationId, cardCode:captureKind.value==='custom_card'?captureCardCode.value:null, relatedRegistrationId:captureKind.value==='substitution'?captureRelatedRegistrationId.value||null:null,incidentNote:captureKind.value==='incident'?captureIncidentNote.value.trim()||null:null,windowNo:captureKind.value==='substitution'&&captureWindowNo.value?Number(captureWindowNo.value):null,period: capturePeriod.value, minute: !capturePeriod.value||captureMinute.value===''?null:Number(captureMinute.value) };
-  const key = JSON.stringify(payload);
-  const now = Date.now();
-  if (lastCaptureTap.key === key && now - lastCaptureTap.at < 650) return;
-  lastCaptureTap = { key, at: now };
-  if (pendingCapture.value?.key !== key) pendingCapture.value = { key, id: crypto.randomUUID() };
-  await perform(async () => {
-    const clientEventId=pendingCapture.value!.id;
-    const ownerId=user.value!.id,organizationId=user.value!.organizationId!,matchId=capture.value!.matchId;
-    await queueMatchEvent({id:clientEventId,userId:ownerId,organizationId,matchId,payload:{...payload,clientEventId},createdAt:Date.now()});
+  const scope=user.value, match=capture.value;
+  if (!match||!scope?.organizationId||!captureTeamId.value||match.status!=='capturing') return;
+  const key=JSON.stringify(captureEventInput('',registrationId));
+  const now=Date.now();
+  if (lastCaptureTap.key===key&&now-lastCaptureTap.at<650) return;
+  lastCaptureTap={key,at:now};
+  if (pendingCapture.value?.key!==key) pendingCapture.value={key,id:crypto.randomUUID()};
+  const payload=captureEventInput(pendingCapture.value.id,registrationId);
+  await perform(async()=>{
+    await queueMatchEvent({id:payload.clientEventId,userId:scope.id,organizationId:scope.organizationId!,matchId:match.matchId,payload,createdAt:Date.now()});
     pendingCapture.value=null;
-    queuedCapture.value=await queuedMatchEvents(ownerId,organizationId,matchId);
-    try {capture.value = await api<MatchCaptureView>(`/organizations/${organizationId}/matches/${matchId}/events`, 'POST', { ...payload, clientEventId });}
-    catch(cause){
-      queueError.value=cause instanceof RequestError&&cause.code==='NETWORK_ERROR'?'Guardado solo en este dispositivo. Sincronizá antes de enviar el acta.':'El evento quedó pendiente en este dispositivo. Revisá el acceso o el conflicto antes de sincronizar.';
-      if(cause instanceof RequestError&&cause.code==='NETWORK_ERROR')return;
-      throw cause;
-    }
-    await removeQueuedMatchEvent(clientEventId);
-    queuedCapture.value=await queuedMatchEvents(ownerId,organizationId,matchId);
-    pendingCapture.value = null;
-    if(captureKind.value==='incident')captureIncidentNote.value='';
-    notify(captureKind.value === 'goal' ? 'Gol guardado.' : ['yellow','second_yellow','red','custom_card'].includes(captureKind.value) ? 'Tarjeta guardada.' : 'Evento guardado.');
+    if (payload.replacesEventId) captureEdit.value=null;
+    if (payload.kind==='incident') captureIncidentNote.value='';
+    if (await flushCaptureQueue(scope,match.matchId)) notify(payload.replacesEventId?'Cambio guardado.':payload.kind==='goal'?'Gol guardado.':'Evento guardado.');
   });
+}
+function saveCaptureEdit() {
+  if (captureEditReady.value&&captureEdit.value) void addCaptureEvent(captureEdit.value.registrationId);
 }
 async function createCapturePlayer() {
   if (!capture.value || !user.value?.organizationId || !captureTeamId.value || !canQuickCapturePlayer.value) return;
@@ -1109,12 +1164,7 @@ async function createCapturePlayer() {
   const scope = user.value, matchId = capture.value.matchId, draftKey = `${scope.id}:${scope.organizationId}:${matchId}`;
   await perform(async () => {
     const registrationId=quickCapturePlayer.registrationId;
-    const event={clientEventId:registrationId,kind:captureKind.value,teamEntryId:captureTeamId.value,registrationId,
-      cardCode:captureKind.value==='custom_card'?captureCardCode.value:null,
-      relatedRegistrationId:captureKind.value==='substitution'?captureRelatedRegistrationId.value||null:null,
-      incidentNote:captureKind.value==='incident'?captureIncidentNote.value.trim()||null:null,
-      windowNo:captureKind.value==='substitution'&&captureWindowNo.value?Number(captureWindowNo.value):null,
-      period:capturePeriod.value,minute:!capturePeriod.value||captureMinute.value===''?null:Number(captureMinute.value)};
+    const event=captureEventInput(registrationId,registrationId);
     const result=await api<{registrationId:string;view:MatchCaptureView}>(`/organizations/${scope.organizationId}/matches/${matchId}/record/players`,'POST',{
       registrationId,teamEntryId:captureTeamId.value,givenNames:quickCapturePlayer.givenNames,familyNames:quickCapturePlayer.familyNames,shirtNumber:quickCapturePlayer.shirtNumber===''?null:Number(quickCapturePlayer.shirtNumber),publishName:quickCapturePlayer.publishName,event,
     });
@@ -1124,31 +1174,75 @@ async function createCapturePlayer() {
     if (!capture.value || result.view.revision >= capture.value.revision) capture.value=result.view;
     Object.assign(quickCapturePlayer,emptyQuickPlayer());
     quickCapturePlayerOpen.value=false;
+    if(event.replacesEventId)captureEdit.value=null;
     notify('Jugador aprobado y evento guardado.');
   });
 }
-async function syncCaptureQueue(){if(!capture.value||!user.value?.organizationId||!queuedCapture.value.length)return;await perform(async()=>{
-  for(const item of [...queuedCapture.value]){try{capture.value=await api<MatchCaptureView>(`/organizations/${item.organizationId}/matches/${item.matchId}/events`,'POST',item.payload);await removeQueuedMatchEvent(item.id);queuedCapture.value=await queuedMatchEvents(user.value!.id,item.organizationId,item.matchId);}catch(cause){queueError.value=cause instanceof Error?cause.message:'No se pudo sincronizar. Revisá el acceso.';throw cause;}}
-  queueError.value='';notify('Eventos sincronizados con el servidor.');
-});}
-async function correctCaptureEvent(target: MatchJournalEvent, edit = false) {
-  if (!capture.value || !user.value?.organizationId || capture.value.status !== 'capturing') return;
-  if (pendingCaptureUndo.value?.eventId !== target.id) pendingCaptureUndo.value = { eventId: target.id, id: crypto.randomUUID() };
-  await perform(async () => {
-    capture.value = await api<MatchCaptureView>(`/organizations/${user.value!.organizationId}/matches/${capture.value!.matchId}/events/${target.id}/void`, 'POST', { clientEventId: pendingCaptureUndo.value!.id, reason: edit ? 'Edición del evento' : 'Eliminación del evento' });
-    pendingCaptureUndo.value = null;
-    if (edit) {
-      captureKind.value = target.kind as typeof captureKind.value;
-      captureTeamId.value = target.teamEntryId || capture.value!.home.entryId;
-      capturePeriod.value = target.period as typeof capturePeriod.value;
-      captureMinute.value = target.minute === null ? '' : String(target.minute);
-      captureCardCode.value = target.cardCode || '';
-      captureRelatedRegistrationId.value = target.relatedRegistrationId || '';
-      captureIncidentNote.value = target.incidentNote || '';
-      captureWindowNo.value = target.windowNo === null ? '' : String(target.windowNo);
-      document.getElementById('capture-add-event')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      notify('Elegí el jugador para guardar el evento corregido.');
-    } else notify('Evento eliminado. La corrección quedó en el historial.');
+async function flushCaptureQueue(scope: CurrentUser, matchId: string) {
+  const organizationId=scope.organizationId;
+  if (!organizationId) return false;
+  const active=()=>parts.value[0]==='partido'&&parts.value[2]===matchId&&user.value?.csrfToken===scope.csrfToken;
+  const items=await queuedMatchEvents(scope.id,organizationId,matchId);
+  if (active()) queuedCapture.value=items;
+  const base='/organizations/'+organizationId+'/matches/'+matchId+'/events';
+  for (const item of items) {
+    if (!active()) return false;
+    let view:MatchCaptureView;
+    try {
+      view=await api<MatchCaptureView>(item.voidEventId?base+'/'+item.voidEventId+'/void':base,'POST',item.payload);
+    } catch(cause) {
+      const rejected=cause instanceof RequestError&&cause.status>=400&&cause.status<500&&cause.status!==408&&cause.status!==429;
+      if (rejected) {
+        await removeQueuedMatchEvent(item.id);
+        if (active()) {
+          queuedCapture.value=queuedCapture.value.filter(entry=>entry.id!==item.id);
+          queueError.value='';
+          void refreshCaptureView();
+        }
+        throw cause;
+      }
+      if (active()) queueError.value='Los cambios pendientes se enviarán al recuperar la conexión.';
+      if (cause instanceof RequestError&&cause.code==='NETWORK_ERROR') return false;
+      throw cause;
+    }
+    await removeQueuedMatchEvent(item.id);
+    if (active()) {
+      applyOfficialCapture(view);
+      queuedCapture.value=queuedCapture.value.filter(entry=>entry.id!==item.id);
+    }
+  }
+  if (active()) queueError.value='';
+  return active();
+}
+async function syncCaptureQueue(){
+  const scope=user.value,match=capture.value;
+  if(!scope?.organizationId||!match||!queuedCapture.value.length)return;
+  await perform(async()=>{
+    if(await flushCaptureQueue(scope,match.matchId))notify('Cambios sincronizados.');
+  });
+}
+function editCaptureEvent(target: MatchJournalEvent) {
+  if (!capture.value || capture.value.status!=='capturing' || target.kind==='void' || captureChangePending(target.id)) return;
+  captureEdit.value={eventId:target.id,registrationId:target.registrationId};
+  captureKind.value=target.kind;
+  captureTeamId.value=target.teamEntryId||capture.value.home.entryId;
+  capturePeriod.value=target.period as typeof capturePeriod.value;
+  captureMinute.value=target.minute===null?'':String(target.minute);
+  captureCardCode.value=target.cardCode||'';
+  captureRelatedRegistrationId.value=target.relatedRegistrationId||'';
+  captureIncidentNote.value=target.incidentNote||'';
+  captureWindowNo.value=target.windowNo===null?'':String(target.windowNo);
+  void nextTick(()=>document.getElementById('capture-event-heading')?.focus());
+}
+async function removeCaptureEvent(target: MatchJournalEvent) {
+  const scope=user.value,match=capture.value;
+  if (!scope?.organizationId||!match||match.status!=='capturing'||captureChangePending(target.id)) return;
+  await perform(async()=>{
+    const id=crypto.randomUUID();
+    await queueMatchEvent({id,userId:scope.id,organizationId:scope.organizationId!,matchId:match.matchId,voidEventId:target.id,
+      payload:{clientEventId:id,reason:'Eliminación del evento'},createdAt:Date.now()});
+    if (captureEdit.value?.eventId===target.id) captureEdit.value=null;
+    if (await flushCaptureQueue(scope,match.matchId)) notify('Evento eliminado.');
   });
 }
 async function loadLineup() {
@@ -2116,31 +2210,50 @@ onUnmounted(() => { cancelFixtureReads(); organizerImages.clear(); routeEpoch++;
       <div v-else-if="!user.platformAdmin && parts[0] === 'partido'" class="form-page">
         <a :href="canManageTournaments() && selectedTournament ? `#/torneo/${selectedTournament.id}/partidos` : '#/mis-partidos'" class="back"><Icon name="back" />Partidos</a>
         <div class="heading match-top-actions"><h1 tabindex="-1" class="sr-only">Partido</h1><a v-if="selectedTournament && canManageTournaments() && capture" class="btn" :href="`#/flyers/${selectedTournament.id}/${capture.status === 'official' ? 'result' : 'match'}/${parts[2]}`"><Icon name="file" />{{ capture.status === 'official' ? 'Flyer del resultado' : 'Flyer del partido' }}</a></div>
-        <section v-if="!capture && capturePreview" class="match-preview"><div class="match-hero" aria-label="Partido programado"><div class="match-hero-status">Jornada {{ capturePreview.day.ordinal }} · {{ capturePreview.day.status==='published'?'Publicada':'Sin publicar' }}</div><div class="match-hero-main"><div class="match-hero-team"><OrganizerImage v-if="capturePreview.match.home_has_shield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capturePreview.match.home_team_id}/shield`" alt="" /><span v-else class="match-hero-shield placeholder">{{ initials(capturePreview.match.home_name) }}</span><strong>{{ capturePreview.match.home_name }}</strong></div><div class="match-hero-score"><b aria-label="Marcador pendiente">–<span>:</span>–</b></div><div class="match-hero-team"><OrganizerImage v-if="capturePreview.match.away_has_shield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capturePreview.match.away_team_id}/shield`" alt="" /><span v-else class="match-hero-shield placeholder">{{ initials(capturePreview.match.away_name) }}</span><strong>{{ capturePreview.match.away_name }}</strong></div></div><p>{{ capturePreview.match.match_date || 'Día por definir' }}{{ capturePreview.match.match_time ? ` · ${capturePreview.match.match_time}` : '' }}{{ capturePreview.match.venue_name ? ` · ${capturePreview.match.venue_name}` : '' }}</p></div><p v-if="capturePreview.day.status==='draft'" class="small muted">Se publicará toda la jornada: {{ capturePreview.day.matches.length }} {{ capturePreview.day.matches.length === 1 ? 'partido' : 'partidos' }}. Los partidos sin fecha se mostrarán como pendientes.</p><button v-if="!capturePreview.match.acta_status && !captureStartBlocked && canCaptureMatch" type="button" class="btn primary full" :disabled="busy" @click="startCapture">{{ capturePreview.day.status==='draft'?'Publicar jornada y cargar partido':'Cargar partido' }}</button><a v-if="selectedTournament && canManageTournaments()" class="btn match-preview-edit" :href="`#/torneo/${selectedTournament.id}/fixture/${capturePreview.day.id}/${capturePreview.match.id}`"><Icon name="edit" />Editar en Fixture</a></section>
-        <section v-else-if="!capture && canCaptureMatch && !captureStartBlocked && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(parts[2]||'')" class="stack"><button type="button" class="btn primary full" :disabled="busy" @click="startCapture">Abrir partido para cargar</button></section>
+        <section v-if="!capture && capturePreview" class="match-preview"><div class="match-hero" aria-label="Partido programado"><div class="match-hero-status">Jornada {{ capturePreview.day.ordinal }} · {{ capturePreview.day.status==='published'?'Publicada':'Sin publicar' }}</div><div class="match-hero-main"><div class="match-hero-team"><OrganizerImage v-if="capturePreview.match.home_has_shield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capturePreview.match.home_team_id}/shield`" alt="" /><span v-else class="match-hero-shield placeholder">{{ initials(capturePreview.match.home_name) }}</span><strong>{{ capturePreview.match.home_name }}</strong></div><div class="match-hero-score"><b aria-label="Marcador pendiente">–<span>:</span>–</b></div><div class="match-hero-team"><OrganizerImage v-if="capturePreview.match.away_has_shield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capturePreview.match.away_team_id}/shield`" alt="" /><span v-else class="match-hero-shield placeholder">{{ initials(capturePreview.match.away_name) }}</span><strong>{{ capturePreview.match.away_name }}</strong></div></div><p>{{ capturePreview.match.match_date || 'Día por definir' }}{{ capturePreview.match.match_time ? ` · ${capturePreview.match.match_time}` : '' }}{{ capturePreview.match.venue_name ? ` · ${capturePreview.match.venue_name}` : '' }}</p></div>
+          <p v-if="capturePreview.day.status==='draft'" class="small muted">Al iniciar la carga se publicará la jornada completa.</p>
+          <div v-if="!capturePreview.match.acta_status && !captureStartBlocked && canCaptureMatch" class="action-grid">
+            <button v-if="canManageTournaments()" type="button" class="btn primary" :disabled="busy || !online" @click="startCapture(true)">Cargar en vivo</button>
+            <button type="button" class="btn" :class="{primary:!canManageTournaments()}" :disabled="busy" @click="startCapture()">{{ capturePreview.day.status==='draft'?'Publicar jornada y cargar':'Cargar partido' }}</button>
+          </div><a v-if="selectedTournament && canManageTournaments()" class="btn match-preview-edit" :href="`#/torneo/${selectedTournament.id}/fixture/${capturePreview.day.id}/${capturePreview.match.id}`"><Icon name="edit" />Editar en Fixture</a></section>
+        <section v-else-if="!capture && canCaptureMatch && !captureStartBlocked && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(parts[2]||'')" class="action-grid">
+          <button v-if="canManageTournaments()" type="button" class="btn primary" :disabled="busy || !online" @click="startCapture(true)">Cargar en vivo</button>
+          <button type="button" class="btn" :class="{primary:!canManageTournaments()}" :disabled="busy" @click="startCapture()">Cargar partido</button>
+        </section>
         <section v-else-if="!capture && matchAssignments.some(item=>item.match_id===parts[2]&&item.day_status!=='published')" class="notice neutral">La jornada todavía no está publicada. El organizador puede habilitarla desde el partido.</section>
         <section v-else-if="!capture" class="notice neutral">Este partido todavía no tiene carga abierta. El planillero asignado puede iniciarla.</section>
         <template v-else>
-          <section class="match-hero" aria-label="Resultado del partido"><div class="match-hero-status">{{ capture.status==='official'?'Resultado oficial':capture.status==='submitted'?'En revisión':'Resultado en borrador' }}</div><div class="match-hero-main"><div class="match-hero-team"><OrganizerImage v-if="capture.home.hasShield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capture.home.teamId}/shield`" :alt="`Escudo de ${capture.home.name}`" /><span v-else class="match-hero-shield placeholder" :style="{background:capture.home.color}">{{ initials(capture.home.name) }}</span><strong>{{ capture.home.name }}</strong></div><div class="match-hero-score"><b aria-label="Marcador">{{ capture.score.home }}<span>:</span>{{ capture.score.away }}</b><small v-if="capture.shootout.home || capture.shootout.away">Penales {{ capture.shootout.home }} : {{ capture.shootout.away }}</small></div><div class="match-hero-team"><OrganizerImage v-if="capture.away.hasShield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capture.away.teamId}/shield`" :alt="`Escudo de ${capture.away.name}`" /><span v-else class="match-hero-shield placeholder" :style="{background:capture.away.color}">{{ initials(capture.away.name) }}</span><strong>{{ capture.away.name }}</strong></div></div><div v-if="matchGoals('home').length||matchGoals('away').length" class="match-hero-goals"><div><span v-for="goal in matchGoals('home')" :key="goal.id"><SportEventMark :kind="goal.kind" />{{ goal.name }} <small>{{ goal.period||'' }}</small></span></div><div><span v-for="goal in matchGoals('away')" :key="goal.id"><SportEventMark :kind="goal.kind" />{{ goal.name }} <small>{{ goal.period||'' }}</small></span></div></div><p v-for="warning in capture.warnings||[]" :key="warning" class="notice amber">{{ warning }}</p></section>
+          <section class="match-hero" aria-label="Resultado del partido"><div class="match-hero-status">{{ capture.status==='official'?'Resultado oficial':capture.live?'En vivo':capture.status==='submitted'?'En revisión':'Resultado en borrador' }}</div><div class="match-hero-main"><div class="match-hero-team"><OrganizerImage v-if="capture.home.hasShield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capture.home.teamId}/shield`" :alt="`Escudo de ${capture.home.name}`" /><span v-else class="match-hero-shield placeholder" :style="{background:capture.home.color}">{{ initials(capture.home.name) }}</span><strong>{{ capture.home.name }}</strong></div><div class="match-hero-score"><b aria-label="Marcador">{{ capture.score.home }}<span>:</span>{{ capture.score.away }}</b><small v-if="capture.shootout.home || capture.shootout.away">Penales {{ capture.shootout.home }} : {{ capture.shootout.away }}</small></div><div class="match-hero-team"><OrganizerImage v-if="capture.away.hasShield" class="match-hero-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${capture.away.teamId}/shield`" :alt="`Escudo de ${capture.away.name}`" /><span v-else class="match-hero-shield placeholder" :style="{background:capture.away.color}">{{ initials(capture.away.name) }}</span><strong>{{ capture.away.name }}</strong></div></div><div v-if="matchGoals('home').length||matchGoals('away').length" class="match-hero-goals"><div><span v-for="goal in matchGoals('home')" :key="goal.id"><SportEventMark :kind="goal.kind" />{{ goal.name }} <small>{{ goal.period||'' }}</small></span></div><div><span v-for="goal in matchGoals('away')" :key="goal.id"><SportEventMark :kind="goal.kind" />{{ goal.name }} <small>{{ goal.period||'' }}</small></span></div></div><p v-for="warning in capture.warnings||[]" :key="warning" class="notice amber">{{ warning }}</p></section>
+          <div v-if="canManageTournaments() && capture.status==='capturing' && !capture.live && !capture.approvalId" class="row wrap mt">
+            <button type="button" class="btn" :disabled="busy || !online || !!queuedCapture.length" @click="startCapture(true)">Cargar en vivo</button>
+            <span v-if="activeCaptureEvents?.length" class="small muted">Al iniciar, los eventos guardados serán visibles en el portal.</span>
+          </div>
           <SportTabs v-model="matchTab" :tabs="[{key:'events',label:'Eventos',icon:'ball'},{key:'players',label:'Jugadores',icon:'users'},...(canManageTournaments()||canReviewMatch?[{key:'management',label:'Gestión',icon:'file'}]:[])]" id="partido" />
           <div v-if="matchTab==='events'" id="partido-events-panel" role="tabpanel" aria-labelledby="partido-events-tab">
-          <section v-if="queuedCapture.length || queueError" class="notice amber mt" role="status"><p>{{ queuedCapture.length }} evento(s) solo en este dispositivo. {{ queueError }}</p><button v-if="queuedCapture.length" type="button" class="btn" :disabled="busy || !online" @click="syncCaptureQueue">Sincronizar ahora</button></section>
-          <section v-if="capture.status==='capturing' && canCaptureMatch" id="capture-add-event" class="panel pad stack mt"><h2>Agregar evento</h2>
-            <div><span class="label">Equipo</span><div class="choices grid mt capture-team-list" role="group" aria-label="Equipo del evento"><button v-for="team in [capture.home, capture.away]" :key="team.entryId" type="button" class="choice capture-team" :aria-pressed="captureTeamId === team.entryId" @click="captureTeamId = team.entryId"><OrganizerImage v-if="team.hasShield" class="team-public-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${team.teamId}/shield`" :alt="`Escudo de ${team.name}`" /><span v-else class="team-mark" :style="{ background: team.color }" aria-hidden="true">{{ initials(team.name) }}</span><span>{{ team.name }}</span></button></div></div>
+          <section v-if="queuedCapture.length || queueError" class="notice amber mt" role="status"><p>{{ queuedCapture.length }} {{ queuedCapture.length===1 ? 'cambio pendiente' : 'cambios pendientes' }}. {{ queueError }}</p><button v-if="queuedCapture.length" type="button" class="btn" :disabled="busy || !online" @click="syncCaptureQueue">Sincronizar ahora</button></section>
+          <section v-if="capture.status==='capturing' && canCaptureMatch" id="capture-add-event" class="panel pad stack mt">
+            <h2 id="capture-event-heading" tabindex="-1">{{ captureEdit ? 'Editar evento' : 'Agregar evento' }}</h2>
+            <div><span class="label">Equipo</span><div class="choices grid mt capture-team-list" role="group" aria-label="Equipo del evento"><button v-for="team in [capture.home, capture.away]" :key="team.entryId" type="button" class="choice capture-team" :aria-pressed="captureTeamId === team.entryId" @click="selectCaptureTeam(team.entryId)"><OrganizerImage v-if="team.hasShield" class="team-public-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${team.teamId}/shield`" :alt="`Escudo de ${team.name}`" /><span v-else class="team-mark" :style="{ background: team.color }" aria-hidden="true">{{ initials(team.name) }}</span><span>{{ team.name }}</span></button></div></div>
             <div><span class="label">Tiempo (opcional)</span><div class="choices grid mt" role="group" aria-label="Tiempo del evento"><button type="button" class="choice" :aria-pressed="capturePeriod === null" @click="capturePeriod = null">Detalle del partido</button><button v-for="(period, index) in capture.periods" :key="index" type="button" class="choice" :aria-label="period" :aria-pressed="capturePeriod === matchPeriodCodes[index]" @click="capturePeriod = matchPeriodCodes[index]">{{ matchPeriodCodes[index] }}{{ index > 2 ? ' · ' + period : '' }}</button></div></div>
             <div><span class="label">Qué pasó</span><div class="choices grid mt capture-kind-list" role="group" aria-label="Tipo de evento"><button v-for="kind in captureKinds.filter(item=>capture?.allowedKinds.includes(item.value))" :key="kind.value" type="button" class="choice" :aria-pressed="captureKind === kind.value" @click="captureKind = kind.value"><SportEventMark :kind="kind.value" :color="kind.value==='custom_card'?'#2988c9':undefined" />{{ kind.label }}</button></div></div>
             <div v-if="captureKind==='custom_card'" class="choices grid" role="group" aria-label="Tarjeta configurada"><button v-for="card in capture.customCards" :key="card.code" type="button" class="choice" :aria-pressed="captureCardCode===card.code" @click="captureCardCode=card.code"><span class="card-swatch" :style="{background:card.color}"></span>{{ card.label }}</button></div>
             <p v-if="captureKind === 'own_goal'" class="small muted">Elegí el equipo del jugador que hizo el autogol; se suma al rival.</p>
-            <details v-if="capturePeriod" class="optional-section"><summary>Minuto opcional</summary><div class="field mt"><label for="capture-minute">Minuto</label><input id="capture-minute" v-model="captureMinute" type="number" inputmode="numeric" min="0" max="200" placeholder="Sin minuto"></div></details>
+            <details v-if="capturePeriod" :open="captureEdit && captureMinute!=='' ? true : undefined" class="optional-section"><summary>Minuto opcional</summary><div class="field mt"><label for="capture-minute">Minuto</label><input id="capture-minute" v-model="captureMinute" type="number" inputmode="numeric" min="0" max="200" placeholder="Sin minuto"></div></details>
             <div v-if="captureKind==='substitution'" class="stack"><p class="small muted">Tocá al jugador que sale. Antes elegí quién entra.</p><div class="choices grid" role="group" aria-label="Jugador que entra"><button v-for="player in capturePlayers" :key="player.registrationId" type="button" class="choice" :aria-pressed="captureRelatedRegistrationId===player.registrationId" @click="captureRelatedRegistrationId=player.registrationId">Entra {{ player.shirtNumber !== null ? `#${player.shirtNumber} · ` : '' }}{{ player.name }}</button></div></div>
             <div v-if="captureKind==='incident'" class="field"><label for="capture-incident">Qué ocurrió</label><textarea id="capture-incident" v-model="captureIncidentNote" minlength="3" maxlength="500" placeholder="Describí la incidencia"></textarea></div>
-            <div><h3>{{ captureKind==='substitution'?'Jugador que sale':'Jugador' }}</h3><div v-if="!capturePlayers.length" class="row wrap"><p class="small muted">Este equipo todavía no tiene jugadores disponibles.</p><button type="button" class="btn" @click="refreshCaptureView">Actualizar lista</button></div><div class="stack"><button v-for="player in capturePlayers" :key="player.registrationId" type="button" class="category-choice" :disabled="busy || (captureKind==='substitution' && (!captureRelatedRegistrationId)) || (captureKind==='custom_card' && !captureCardCode) || (captureKind==='incident' && captureIncidentNote.trim().length<3)" @click="addCaptureEvent(player.registrationId)"><strong>{{ player.shirtNumber !== null ? `#${player.shirtNumber} · ` : '' }}{{ player.name }}</strong><span>Agregar {{ captureKind==='custom_card' ? capture.customCards.find(card=>card.code===captureCardCode)?.label || 'tarjeta' : captureKinds.find(kind => kind.value === captureKind)?.label.toLowerCase() }}</span></button></div><div v-if="canQuickCapturePlayer" class="stack mt"><button type="button" class="btn full" :disabled="busy" @click="quickCapturePlayerOpen=!quickCapturePlayerOpen">Crear jugador con nombre y apellido</button><form v-if="quickCapturePlayerOpen" class="stack" @submit.prevent="createCapturePlayer"><p class="small muted">El jugador se incorpora a la lista de buena fe al guardar el evento.</p><div class="form-grid"><div class="field"><label for="quick-player-given">Nombre</label><input id="quick-player-given" v-model="quickCapturePlayer.givenNames" minlength="2" maxlength="120" required autocomplete="off"></div><div class="field"><label for="quick-player-family">Apellido</label><input id="quick-player-family" v-model="quickCapturePlayer.familyNames" minlength="2" maxlength="120" required autocomplete="off"></div><div class="field"><label for="quick-player-shirt">Dorsal (opcional)</label><input id="quick-player-shirt" v-model="quickCapturePlayer.shirtNumber" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2"></div></div><label class="row"><input v-model="quickCapturePlayer.publishName" type="checkbox"> Mostrar nombre deportivo en el portal</label><button class="btn primary full" :disabled="busy || quickCapturePlayer.givenNames.trim().length<2 || quickCapturePlayer.familyNames.trim().length<2">Crear y registrar acción</button></form></div><button v-if="['goal','penalty','penalty_miss','own_goal','shootout_goal','shootout_miss','incident'].includes(captureKind)" type="button" class="btn full mt" :disabled="busy || (captureKind==='incident' && captureIncidentNote.trim().length<3)" @click="addCaptureEvent(null)">{{ captureKind==='incident'?'Registrar incidencia':'Registrar sin autor identificado' }}</button></div>
+            <div><h3>{{ captureKind==='substitution'?'Jugador que sale':'Jugador' }}</h3><div v-if="!capturePlayers.length" class="row wrap"><p class="small muted">Este equipo todavía no tiene jugadores disponibles.</p><button type="button" class="btn" @click="refreshCaptureView">Actualizar lista</button></div><div class="stack"><button v-for="player in capturePlayers" :key="player.registrationId" type="button" class="category-choice" :disabled="busy || !captureEventReady" :aria-pressed="captureEdit?captureEdit.registrationId===player.registrationId:undefined" @click="chooseCaptureAuthor(player.registrationId)"><strong>{{ player.shirtNumber !== null ? `#${player.shirtNumber} · ` : '' }}{{ player.name }}</strong><span v-if="!captureEdit">Agregar {{ captureKind==='custom_card' ? capture.customCards.find(card=>card.code===captureCardCode)?.label || 'tarjeta' : captureKinds.find(kind => kind.value === captureKind)?.label.toLowerCase() }}</span></button></div><div v-if="canQuickCapturePlayer" class="stack mt"><button type="button" class="btn full" :disabled="busy" @click="quickCapturePlayerOpen=!quickCapturePlayerOpen">Crear jugador con nombre y apellido</button><form v-if="quickCapturePlayerOpen" class="stack" @submit.prevent="createCapturePlayer"><p class="small muted">El jugador se incorpora a la lista de buena fe al guardar el evento.</p><div class="form-grid"><div class="field"><label for="quick-player-given">Nombre</label><input id="quick-player-given" v-model="quickCapturePlayer.givenNames" minlength="2" maxlength="120" required autocomplete="off"></div><div class="field"><label for="quick-player-family">Apellido</label><input id="quick-player-family" v-model="quickCapturePlayer.familyNames" minlength="2" maxlength="120" required autocomplete="off"></div><div class="field"><label for="quick-player-shirt">Dorsal (opcional)</label><input id="quick-player-shirt" v-model="quickCapturePlayer.shirtNumber" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2"></div></div><label class="row"><input v-model="quickCapturePlayer.publishName" type="checkbox"> Mostrar nombre deportivo en el portal</label><button class="btn primary full" :disabled="busy || quickCapturePlayer.givenNames.trim().length<2 || quickCapturePlayer.familyNames.trim().length<2">{{ captureEdit ? 'Crear y guardar cambio' : 'Crear y registrar acción' }}</button></form></div><button v-if="canRecordWithoutAuthor" type="button" class="btn full mt" :disabled="busy || !captureEventReady" :aria-pressed="captureEdit?captureEdit.registrationId===null:undefined" @click="chooseCaptureAuthor(null)">{{ captureEdit?'Sin autor identificado':captureKind==='incident'?'Registrar incidencia':'Registrar sin autor identificado' }}</button></div>
+            <div v-if="captureEdit" class="action-grid">
+              <button type="button" class="btn primary" :disabled="busy || !captureEditReady" @click="saveCaptureEdit">Guardar cambios</button>
+              <button type="button" class="btn" :disabled="busy" @click="captureEdit=null">Cancelar</button>
+            </div>
           </section>
-          <section class="stack mt"><p v-if="!activeCaptureEvents?.length" class="small muted">Todavía no hay eventos.</p><div v-for="event in activeCaptureEvents || []" :key="event.id" class="sport-event-row"><SportEventMark :kind="event.kind" :color="event.kind==='custom_card'?capture.customCards.find(card=>card.code===event.cardCode)?.color:undefined" /><div><strong>{{ capturePlayerName(event.registrationId) }}</strong><small>{{ captureEventLabel(event,capture) }}<template v-if="event.period"> · {{ event.period }}</template>{{ event.minute === null ? '' : ` · ${event.minute} min` }}<template v-if="event.kind==='substitution'"> · entra {{ capturePlayerName(event.relatedRegistrationId) }}</template></small></div><div v-if="capture.status==='capturing' && canCaptureMatch" class="workspace-actions"><button type="button" class="btn" :disabled="busy" @click="correctCaptureEvent(event,true)">Editar</button><button type="button" class="btn" :disabled="busy" @click="correctCaptureEvent(event)">Eliminar</button></div></div></section>
+          <section class="stack mt"><p v-if="!activeCaptureEvents?.length" class="small muted">Todavía no hay eventos.</p><div v-for="event in activeCaptureEvents || []" :key="event.id" class="sport-event-row"><SportEventMark :kind="event.kind" :color="event.kind==='custom_card'?capture.customCards.find(card=>card.code===event.cardCode)?.color:undefined" /><div><strong>{{ capturePlayerName(event.registrationId) }}</strong><small>{{ captureEventLabel(event,capture) }}<template v-if="event.period"> · {{ event.period }}</template>{{ event.minute === null ? '' : ` · ${event.minute} min` }}<template v-if="event.kind==='substitution'"> · entra {{ capturePlayerName(event.relatedRegistrationId) }}</template></small></div><div v-if="capture.status==='capturing' && canCaptureMatch" class="workspace-actions"><button type="button" class="btn" :disabled="busy || captureChangePending(event.id)" @click="editCaptureEvent(event)">Editar</button><button type="button" class="btn" :disabled="busy || captureChangePending(event.id)" @click="removeCaptureEvent(event)">Eliminar</button></div></div></section>
+            <button v-if="capture.live && canManageTournaments()" type="button" class="btn full mt"
+              :disabled="busy || !online || !!queuedCapture.length || !!captureEdit" @click="publishCaptureResult">Finalizar partido</button>
           </div>
           <section v-if="matchTab==='players'" id="partido-players-panel" role="tabpanel" aria-labelledby="partido-players-tab" class="match-players"><div v-for="team in [capture.home,capture.away]" :key="team.entryId"><h2><OrganizerImage v-if="team.hasShield" class="team-public-shield" :src="`/api/v1/organizations/${user.organizationId}/teams/${team.teamId}/shield`" :alt="`Escudo de ${team.name}`" /><span v-else class="team-dot" :style="{background:team.color}"></span>{{ team.name }}</h2><p v-if="!team.players.length" class="empty-list">Sin jugadores cargados.</p><div v-for="player in team.players" :key="player.registrationId" class="match-player-row"><b>{{ player.shirtNumber ?? '—' }}</b><span>{{ player.name }}</span></div></div></section>
           <div v-if="matchTab==='management'" id="partido-management-panel" role="tabpanel" aria-labelledby="partido-management-tab">
-          <div v-if="canReviewMatch" class="action-grid mt"><button v-if="capture.status==='capturing' || capture.status==='submitted'" type="button" class="btn primary full" :disabled="busy || !!queuedCapture.length" @click="publishCaptureResult">Publicar resultado</button></div><details class="match-more mt" @toggle="openCaptureHistory"><summary>Revisión e historial</summary><section class="panel pad stack mt"><h2>Acta y revisión</h2><div class="field"><label for="acta-reason">Motivo o constancia</label><textarea id="acta-reason" v-model="actaReason" minlength="3" maxlength="300" placeholder="Ej. Resultado verificado con planilla"></textarea></div><label v-if="capture.status==='submitted' && canReviewMatch" class="row"><input v-model="overrideSignoffs" type="checkbox"> Aprobar sin ambas conformidades, con motivo registrado</label><div class="action-grid"><button v-if="capture.status==='capturing' && canCaptureMatch" type="button" class="btn primary" :disabled="busy || !!queuedCapture.length || actaReason.trim().length<3" @click="actaAction('submit')">Enviar acta</button><button v-if="capture.status==='submitted' && canReviewMatch" type="button" class="btn primary" :disabled="busy || actaReason.trim().length<3" @click="actaAction('approve')">Aprobar resultado</button><button v-if="capture.status==='submitted' && canReviewMatch" type="button" class="btn" :disabled="busy || actaReason.trim().length<3" @click="actaAction('reject')">Devolver</button><button v-if="capture.status==='official' && canReviewMatch" type="button" class="btn" :disabled="busy || actaReason.trim().length<3" @click="actaAction('reopen')">Rectificar acta</button></div><p v-if="capture.status==='submitted'" class="small muted">Los administradores de ambos equipos pueden dejar su conformidad. El revisor puede aprobar de forma excepcional con motivo.</p><div v-for="item in captureHistory" :key="item.id" class="team-person"><div><strong>Versión {{ item.version }} · {{ item.kind }}</strong><p class="small muted">{{ item.reason }} · {{ item.actor }}<template v-if="item.kind==='submitted'"> · {{ item.signoffs }} conformidades</template></p></div></div></section></details>
+          <div v-if="canReviewMatch" class="action-grid mt"><button v-if="!capture.live && (capture.status==='capturing' || capture.status==='submitted')" type="button" class="btn primary full" :disabled="busy || !!queuedCapture.length || !!captureEdit" @click="publishCaptureResult">Publicar resultado</button></div><details class="match-more mt" @toggle="openCaptureHistory"><summary>Revisión e historial</summary><section class="panel pad stack mt"><h2>Acta y revisión</h2><div class="field"><label for="acta-reason">Motivo o constancia</label><textarea id="acta-reason" v-model="actaReason" minlength="3" maxlength="300" placeholder="Ej. Resultado verificado con planilla"></textarea></div><label v-if="capture.status==='submitted' && canReviewMatch" class="row"><input v-model="overrideSignoffs" type="checkbox"> Aprobar sin ambas conformidades, con motivo registrado</label><div class="action-grid"><button v-if="capture.status==='capturing' && canCaptureMatch" type="button" class="btn primary" :disabled="busy || !!queuedCapture.length || actaReason.trim().length<3" @click="actaAction('submit')">Enviar acta</button><button v-if="capture.status==='submitted' && canReviewMatch" type="button" class="btn primary" :disabled="busy || actaReason.trim().length<3" @click="actaAction('approve')">Aprobar resultado</button><button v-if="capture.status==='submitted' && canReviewMatch" type="button" class="btn" :disabled="busy || actaReason.trim().length<3" @click="actaAction('reject')">Devolver</button><button v-if="capture.status==='official' && canReviewMatch" type="button" class="btn" :disabled="busy || actaReason.trim().length<3" @click="actaAction('reopen')">Rectificar acta</button></div><p v-if="capture.status==='submitted'" class="small muted">Los administradores de ambos equipos pueden dejar su conformidad. El revisor puede aprobar de forma excepcional con motivo.</p><div v-for="item in captureHistory" :key="item.id" class="team-person"><div><strong>Versión {{ item.version }} · {{ item.kind }}</strong><p class="small muted">{{ item.reason }} · {{ item.actor }}<template v-if="item.kind==='submitted'"> · {{ item.signoffs }} conformidades</template></p></div></div></section></details>
         <details v-if="canManageTournaments()" class="match-more mt" @toggle="openCapturePeople"><summary>Planilleros y revisores</summary><section v-if="capturePeopleOpen" class="panel pad stack mt"><h2>Planilleros y revisores</h2><p v-if="capturePeopleError" class="notice error" role="alert">{{ capturePeopleError }}</p><div v-for="item in matchAssignments.filter(row=>row.match_id===parts[2])" :key="item.id" class="team-person"><div><strong>{{ item.name }} · {{ item.duty==='capture'?'Captura':'Revisión' }}</strong><p class="small muted">Asignación activa</p></div><div class="field"><label :for="`revoke-${item.id}`">Motivo de revocación</label><input :id="`revoke-${item.id}`" v-model="assignmentReasons[item.id]" minlength="3" maxlength="300"><button type="button" class="btn" :disabled="busy || !assignmentReasons[item.id] || assignmentReasons[item.id].trim().length<3" @click="revokeMatchAssignment(item.id)">Revocar</button></div></div><div class="field"><label for="assignment-person">Persona activa</label><select id="assignment-person" v-model="assignmentDraft.membershipId"><option value="">Elegí una persona</option><option v-for="item in operators.filter(row=>row.status==='active')" :key="item.id" :value="item.id">{{ item.name }}</option></select></div><div class="choices" role="group" aria-label="Función"><button type="button" class="choice" :aria-pressed="assignmentDraft.duty==='capture'" @click="assignmentDraft.duty='capture'">Captura</button><button type="button" class="choice" :aria-pressed="assignmentDraft.duty==='review'" @click="assignmentDraft.duty='review'">Revisión</button></div><div class="field"><label for="assignment-reason">Motivo</label><input id="assignment-reason" v-model="assignmentDraft.reason" minlength="3" maxlength="300"></div><button type="button" class="btn full" :disabled="busy || !assignmentDraft.membershipId || assignmentDraft.reason.trim().length<3" @click="assignMatch">Asignar a este partido</button><h3>Crear planillero</h3><div class="field"><label for="operator-name">Nombre</label><input id="operator-name" v-model="operatorDraft.name" minlength="2" maxlength="120"></div><div class="field"><label for="operator-user">Usuario</label><input id="operator-user" v-model="operatorDraft.username" minlength="3" maxlength="160"></div><button type="button" class="btn full" :disabled="busy || operatorDraft.name.trim().length<2 || operatorDraft.username.trim().length<3" @click="createOperator">Crear e invitar</button><div v-if="operatorInvitation" class="field"><label for="operator-link">Enlace de invitación, entrega manual</label><input id="operator-link" :value="operatorInvitation.url" readonly @focus="($event.target as HTMLInputElement).select()"></div></section></details>
           </div>
         </template>

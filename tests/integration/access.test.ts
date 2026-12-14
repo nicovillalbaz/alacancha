@@ -390,12 +390,14 @@ test('Sanber sintético: abrir un cruce prepara cinco partidos, publica sin fech
   assert.equal(prepared.json().created,5);
   const repeated=await request(adminA,'POST',preparePath,input);assert.equal(repeated.statusCode,200,repeated.body);
   assert.equal(repeated.json().matchId,prepared.json().matchId);assert.equal(repeated.json().created,0);
+  const matchId=prepared.json().matchId, matchPath=`/organizations/${ids.a}/matches/${matchId}`;
+  assert.equal((await request(adminA,'POST',`${matchPath}/record/start`,{live:true})).json().code,'FIXTURE_NOT_PUBLISHED');
   const dayId=prepared.json().matchdayId;
   const readiness=await request(adminA,'GET',`/organizations/${ids.a}/matchdays/${dayId}/preview`);
   assert.equal(readiness.statusCode,200,readiness.body);assert.deepEqual(readiness.json().missing,[]);
   const dayPublished=await request(adminA,'POST',`/organizations/${ids.a}/matchdays/${dayId}/publish`,{expectedRevision:readiness.json().revision,reason:'Jornada sintética sin fecha confirmada'});
   assert.equal(dayPublished.statusCode,201,dayPublished.body);
-  const started=await request(adminA,'POST',`/organizations/${ids.a}/matches/${prepared.json().matchId}/record/start`,{});
+  const started=await request(adminA,'POST',`${matchPath}/record/start`,{});
   assert.equal(started.statusCode,201,started.body);
   const publicDays=await app.inject(`/api/v1/public/organizations/${ids.a}/fixture`);
   assert.equal(publicDays.statusCode,200,publicDays.body);
@@ -403,6 +405,93 @@ test('Sanber sintético: abrir un cruce prepara cinco partidos, publica sin fech
   const announced=await app.inject(`/api/v1/public/organizations/${ids.a}/categories/${categoryId}/fixture/announced`);
   assert.equal(announced.statusCode,200,announced.body);
   assert.equal(announced.json().rounds.reduce((sum:number,round:{matches:unknown[]})=>sum+round.matches.length,0),45);
+  const fixture=`/api/v1/public/organizations/${ids.a}/fixture`;
+  const detail=async()=>{
+    const response=await app.inject(`${fixture}?partido=${matchId}`);
+    assert.equal(response.statusCode,200,response.body);
+    return response.json()[0].matches[0].result;
+  };
+  const eventPath=`${matchPath}/events`;
+  const goal={clientEventId:randomUUID(),kind:'goal',teamEntryId:input.homeEntryId,registrationId:null,period:'PT',minute:5};
+  const draftGoal=await request(adminA,'POST',eventPath,goal);
+  assert.equal(draftGoal.statusCode,201,draftGoal.body);
+  assert.equal(await detail(),null);
+  assert.equal((await request(adminB,'POST',`${matchPath}/record/start`,{live:true})).statusCode,403);
+  assert.equal((await request(teamA,'POST',`${matchPath}/record/start`,{live:true})).statusCode,403);
+  const streamApp=await buildApp(config,pool);
+  const streamAbort=new AbortController();
+  const streamTimeout=setTimeout(()=>streamAbort.abort(),12000);
+  try{
+    const address=await streamApp.listen({host:'127.0.0.1',port:0});
+    const feed=await fetch(`${address}/api/v1/public/organizations/${ids.a}/results/stream`,{signal:streamAbort.signal});
+    assert.equal(feed.status,200);
+    const reader=feed.body!.getReader(),decoder=new TextDecoder();
+    assert.match(decoder.decode((await reader.read()).value),/event: ready/);
+    const live=await request(adminA,'POST',`${matchPath}/record/start`,{live:true});
+    assert.equal(live.statusCode,201,live.body);
+    assert.equal(live.json().live,true);
+    assert.equal((await request(adminA,'POST',`${matchPath}/record/start`,{live:true})).json().revision,1);
+    assert.equal((await detail()).status,'live');
+
+    const original=draftGoal.json().events[0].id;
+    const edit={...goal,clientEventId:randomUUID(),replacesEventId:original,teamEntryId:input.awayEntryId,period:'ST',minute:8};
+    assert.equal((await request(adminA,'POST',eventPath,{...edit,period:'TE'})).json().code,'PERIOD_NOT_ALLOWED');
+    assert.deepEqual((await detail()).score,{home:1,away:0});
+    assert.equal((await request(adminB,'POST',eventPath,edit)).statusCode,403);
+    const edited=await request(adminA,'POST',eventPath,edit);
+    assert.equal(edited.statusCode,201,edited.body);
+    assert.equal(edited.json().revision,3);
+    assert.equal((await request(adminA,'POST',eventPath,edit)).json().revision,3);
+    assert.equal((await request(adminA,'POST',eventPath,{...edit,clientEventId:randomUUID()})).json().code,'EVENT_ALREADY_VOIDED');
+    const editedPublic=await detail();
+    assert.deepEqual(editedPublic.score,{home:0,away:1});
+    assert.deepEqual(editedPublic.events.map(({kind,side,period,minute}:any)=>({kind,side,period,minute})),[{kind:'goal',side:'away',period:'ST',minute:8}]);
+    const deletion={clientEventId:randomUUID(),reason:'Eliminación sintética de un evento en vivo'};
+    const correctedId=editedPublic.events[0].id;
+    assert.equal((await request(adminA,'POST',`${eventPath}/${correctedId}/void`,deletion)).json().revision,4);
+    assert.equal((await request(adminA,'POST',`${eventPath}/${correctedId}/void`,deletion)).json().revision,4);
+    const empty=await detail();
+    assert.deepEqual(empty.score,{home:0,away:0});
+    assert.deepEqual(empty.events,[]);
+    const incident={...goal,clientEventId:randomUUID(),kind:'incident',period:null,minute:null,incidentNote:'Constancia interna sintética'};
+    const noted=await request(adminA,'POST',eventPath,incident);
+    assert.equal(noted.statusCode,201,noted.body);
+    const finalGoal=await request(adminA,'POST',eventPath,{...goal,clientEventId:randomUUID()});
+    assert.equal(finalGoal.statusCode,201,finalGoal.body);
+    const revision=finalGoal.json().revision;
+    const current=await detail();
+    assert.ok(current.events.some((event:any)=>event.kind==='incident'));
+    assert.ok(!JSON.stringify(current).includes(incident.incidentNote));
+    const summary=(await app.inject(`${fixture}?resumen=1&torneo=${tournamentId}`)).json()[0].matches.find((match:any)=>match.id===matchId);
+    assert.deepEqual(summary.result,{status:'live',revision,score:{home:1,away:0},shootout:{home:0,away:0}});
+    assert.deepEqual((await app.inject(`${fixture.replace(ids.a,ids.b)}?partido=${matchId}`)).json(),[]);
+    const expectedLive={matchId,tournamentId,revision,score:{home:1,away:0},shootout:{home:0,away:0}};
+    let received='', liveMessage;
+    while(!liveMessage){
+      const chunk=await reader.read();
+      if(chunk.done)break;
+      received+=decoder.decode(chunk.value);
+      liveMessage=received.split('\n\n').slice(0,-1).filter(event=>event.startsWith('event: live\ndata: '))
+        .map(event=>JSON.parse(event.slice('event: live\ndata: '.length)))
+        .find(event=>event.matchId===matchId&&event.revision===revision);
+    }
+    assert.deepEqual(liveMessage,expectedLive,received);
+    assert.ok(!received.includes(incident.incidentNote));
+    const finalize={expectedRevision:revision,reason:'Cierre del partido en vivo de prueba'};
+    assert.equal((await request(adminB,'POST',`${matchPath}/acta/finalize-live`,finalize)).statusCode,403);
+    const stale=await request(adminA,'POST',`${matchPath}/acta/finalize-live`,{...finalize,expectedRevision:revision-1});
+    assert.equal(stale.json().code,'STALE_MATCH_REVISION');
+    assert.equal((await detail()).status,'live');
+    const official=await request(adminA,'POST',`${matchPath}/acta/finalize-live`,finalize);
+    assert.equal(official.statusCode,201,official.body);
+    assert.equal(official.json().record.live,false);
+    assert.equal((await request(adminA,'POST',`${matchPath}/acta/finalize-live`,finalize)).json().id,official.json().id);
+    assert.equal((await detail()).status,'official');
+    assert.equal((await request(adminA,'POST',`${matchPath}/record/start`,{live:true})).json().code,'LIVE_MATCH_CLOSED');
+    assert.equal((await request(adminA,'POST',eventPath,{...goal,clientEventId:randomUUID()})).json().code,'RECORD_LOCKED');
+    const {rows:snapshots}=await pool.query('SELECT revision FROM match_record_outbox WHERE organization_id=$1 AND match_id=$2 AND kind=\'match.live\' ORDER BY revision',[ids.a,matchId]);
+    assert.deepEqual(snapshots.map(row=>row.revision),[1,3,4,5,6]);
+  }finally{clearTimeout(streamTimeout);streamAbort.abort();await streamApp.close();}
 });
 test('calendario anunciado de cuatro equipos reutiliza publicación y acta sin reglas de Copa Sanber',async()=>{
   const created=await newTournament();assert.equal(created.response.statusCode,201,created.response.body);
@@ -1342,7 +1431,8 @@ test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta 
   assert.equal('defense' in standings.json(),false);
   assert.equal((await app.inject(`/api/v1/public/organizations/${ids.b}/draws/${categoryId}/competition?resumen=1`)).statusCode,404);
   assert.equal((await request(adminB,'POST',`${root}/matches/${match.id}/record/start`,{})).statusCode,403);
-  const started=await request(adminA,'POST',`${root}/matches/${match.id}/record/start`,{});assert.equal(started.statusCode,201,started.body);
+  const started=await request(adminA,'POST',`${root}/matches/${match.id}/record/start`,{live:true});assert.equal(started.statusCode,201,started.body);
+  assert.equal(started.json().live,true);
   assert.equal((await request(adminA,'GET',`${root}/matches/${match.id}/record`)).json().status,'capturing');
   assert.equal((await request(adminB,'GET',`${root}/matches/${match.id}/record`)).statusCode,403);
   const registrationId=randomUUID(),teamEntryId=started.json().home.entryId;
@@ -1395,6 +1485,13 @@ test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta 
   const hiddenId=randomUUID();
   const hiddenPlayer={...quickPlayer,registrationId:hiddenId,givenNames:'Rosa',familyNames:'Duarte',publishName:false,event:{...quickPlayer.event,clientEventId:hiddenId,registrationId:hiddenId,kind:'yellow'}};
   assert.equal((await request(adminA,'POST',`${root}/matches/${match.id}/record/players`,hiddenPlayer)).statusCode,201);
+  const liveCompetition=(await app.inject(`/api/v1/public/organizations/${ids.a}/draws/${categoryId}/competition?vista=clasificacion`)).json();
+  assert.deepEqual(liveCompetition.competition.official,publicCompetition.competition.official);
+  assert.deepEqual(liveCompetition.liveScores,[{matchId:match.id,tournamentId,revision:3,score:{home:1,away:0},shootout:{home:0,away:0}}]);
+  const liveDetail=await app.inject(`/api/v1/public/organizations/${ids.a}/fixture?partido=${match.id}`);
+  assert.equal(liveDetail.json()[0].matches[0].result.status,'live');
+  assert.match(liveDetail.body,/Lucía Benítez/);
+  assert.doesNotMatch(liveDetail.body,/Rosa Duarte|incidentNote|registrationId/);
   const [pendingRoster,officialRoster]= (await request(adminA,'GET',`${root}/entries/${teamEntryId}/good-faith`)).json();
   assert.equal(pendingRoster.version,4);
   assert.equal(pendingRoster.status,'submitted');

@@ -1,6 +1,13 @@
-import type { PublicMatchPlayer } from '@torneos/shared';
+import type { MatchScore, PublicLiveScore, PublicMatchPlayer, PublicMatchStatus } from '@torneos/shared';
 
 export const PUBLIC_SCORER_LIMIT = 10;
+
+export type PublicMatchResult = {status:PublicMatchStatus;score:MatchScore;shootout:MatchScore;revision?:number};
+
+export function mergeLiveScore(result: PublicMatchResult | null, live?: PublicLiveScore): PublicMatchResult | null {
+  if (!live || result?.status==='official' || (result?.revision ?? -1)>=live.revision) return result;
+  return {status:'live',revision:live.revision,score:live.score,shootout:live.shootout};
+}
 
 export interface PublicFixtureMatchSummary {
   id: string;
@@ -13,7 +20,7 @@ export interface PublicFixtureMatchSummary {
   match_time: string | null;
   tie_leg: string | null;
   bracket_round?: string | null;
-  result: { status: 'provisional' | 'official'; score: { home: number; away: number }; shootout: { home: number; away: number } } | null;
+  result: PublicMatchResult | null;
 }
 
 export interface PublicFixtureDay {

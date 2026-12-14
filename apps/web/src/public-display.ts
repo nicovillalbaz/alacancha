@@ -1,4 +1,4 @@
-import type { StandingTotals } from '@torneos/shared';
+import type { PublicMatchStatus, StandingTotals } from '@torneos/shared';
 
 export type PublicDisplayTeam = {
   name: string;
@@ -16,7 +16,7 @@ export type PublicMatchListItem = {
   time?: string | null;
   label?: string | null;
   score?: string | null;
-  status?: 'official' | 'provisional';
+  status?: PublicMatchStatus;
   shootout?: string;
 };
 

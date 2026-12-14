@@ -18,18 +18,24 @@ test('cola local sobrevive reinicio y separa capturistas, organizaciones y parti
   try{
     const modulePath='../apps/web/src/offline-events.ts';
     const first=await import(modulePath) as typeof import('../apps/web/src/offline-events.ts');
-    const event=(id:string,userId:string,organizationId:string,matchId:string,createdAt:number)=>({id,userId,organizationId,matchId,createdAt,payload:{clientEventId:id,kind:'goal',teamEntryId:'equipo',registrationId:null,relatedRegistrationId:null,incidentNote:null,windowNo:null,period:'PT',minute:null}});
+    const event=(id:string,userId:string,organizationId:string,matchId:string,createdAt:number)=>({id,userId,organizationId,matchId,createdAt,payload:{clientEventId:id,kind:'goal' as const,teamEntryId:'equipo',registrationId:null,relatedRegistrationId:null,incidentNote:null,windowNo:null,period:'PT' as const,minute:null}});
     const a=event(randomUUID(),'capturista-A','org-A','partido-1',2),b=event(randomUUID(),'capturista-A','org-A','partido-1',1);
+    const target=randomUUID();
+    const correction=event(randomUUID(),'capturista-A','org-A','partido-1',3);
+    const deletion={...event(randomUUID(),'capturista-A','org-A','partido-1',4),voidEventId:target};
+    const edit={...correction,payload:{...correction.payload,replacesEventId:target}};
+    const remove={...deletion,payload:{clientEventId:deletion.id,reason:'Eliminación sintética'}};
     await first.queueMatchEvent(a);await first.queueMatchEvent(b);
+    await first.queueMatchEvent(edit);await first.queueMatchEvent(remove);
     await first.queueMatchEvent(event(randomUUID(),'capturista-B','org-A','partido-1',3));
     await first.queueMatchEvent(event(randomUUID(),'capturista-A','org-B','partido-1',4));
     await first.queueMatchEvent(event(randomUUID(),'capturista-A','org-A','partido-2',5));
     rows.set(randomUUID(),{id:randomUUID(),organizationId:'org-A',matchId:'partido-1'}); // evento anterior sin identidad: no se sincroniza.
     const afterRestart=await import(`${modulePath}?restart`) as typeof import('../apps/web/src/offline-events.ts');
-    assert.deepEqual((await afterRestart.queuedMatchEvents('capturista-A','org-A','partido-1')).map(item=>item.id),[b.id,a.id]);
+    assert.deepEqual(await afterRestart.queuedMatchEvents('capturista-A','org-A','partido-1'),[b,a,edit,remove]);
     assert.equal((await afterRestart.queuedMatchEvents('capturista-B','org-A','partido-1')).length,1);
     assert.equal((await afterRestart.queuedMatchEvents('capturista-A','org-B','partido-1')).length,1);
     await afterRestart.removeQueuedMatchEvent(b.id);
-    assert.deepEqual((await first.queuedMatchEvents('capturista-A','org-A','partido-1')).map(item=>item.id),[a.id]);
+    assert.deepEqual((await first.queuedMatchEvents('capturista-A','org-A','partido-1')).map(item=>item.id),[a.id,edit.id,remove.id]);
   }finally{delete (globalThis as {indexedDB?:unknown}).indexedDB;}
 });

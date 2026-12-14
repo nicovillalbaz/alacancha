@@ -1,4 +1,9 @@
-export interface QueuedMatchEvent { id:string; userId:string; organizationId:string; matchId:string; payload:{clientEventId:string;kind:string;teamEntryId:string;registrationId:string|null;relatedRegistrationId:string|null;incidentNote:string|null;windowNo:number|null;period:string|null;minute:number|null}; createdAt:number }
+import type { MatchEventInput } from '@torneos/shared';
+
+type QueuedMatchChange = {id:string;userId:string;organizationId:string;matchId:string;createdAt:number};
+export type QueuedMatchEvent = QueuedMatchChange & (
+  {voidEventId?:undefined;payload:MatchEventInput} | {voidEventId:string;payload:{clientEventId:string;reason:string}}
+);
 const databaseName='torneos-match-events-v1';
 function openQueue():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const request=indexedDB.open(databaseName,1);request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('events'))db.createObjectStore('events',{keyPath:'id'});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
 async function operation<T>(mode:IDBTransactionMode,run:(store:IDBObjectStore,done:(value:T)=>void,fail:(cause:unknown)=>void)=>void):Promise<T>{const db=await openQueue();return new Promise((resolve,reject)=>{const tx=db.transaction('events',mode),store=tx.objectStore('events');let result:T;run(store,value=>{result=value;},reject);tx.oncomplete=()=>{db.close();resolve(result);};tx.onerror=()=>{db.close();reject(tx.error);};});}

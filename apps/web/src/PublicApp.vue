@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { AnnouncedFixture } from './announced-fixture.ts';
+import type { PublicLiveScore } from '@torneos/shared';
 import { moveWithinApp, restoreAppEntry, skipDiscardedEntry } from './navigation-entry.ts';
-import {computed,onMounted,onUnmounted,ref,watch} from 'vue';
+import {computed,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue';
 import PublicDirectory from './PublicDirectory.vue';
 import InstallButton from './InstallButton.vue';
 import type {PublicDraw,PublicDrawLink,PublicPositionStart} from './PublicPositionPortal.vue';
@@ -9,7 +10,7 @@ import {routeFromUrl} from './client-route.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {measurePublicNavigation,readPublicNavigation,setPublicSectionBase} from './public-navigation.ts';
 import {recordFanView} from './public-visits.ts';
-import {publicPositionView,type PublicFixtureDay,type PublicPortalTournament} from './public-reads.ts';
+import {mergeLiveScore,publicPositionView,type PublicFixtureDay,type PublicPortalTournament} from './public-reads.ts';
 import {publicCatalogReads} from './view-reads.ts';
 import {publicApi as api, PublicRequestError as RequestError} from './public-start.ts';
 
@@ -54,6 +55,15 @@ const publicPositionStart=ref<PublicPositionStart|null>(null);
 const publicResultsRevision=ref(0);
 const publicTournament=computed(()=>publicTournaments.value.find(item=>item.id===parts.value[2])||null);
 const publicFixture = ref<PublicFixtureDay[]>([]);
+const liveScores = shallowRef<Record<string, PublicLiveScore>>({});
+const fixtureWithLive = computed(() => {
+  const scores = liveScores.value;
+  if (!Object.keys(scores).length) return publicFixture.value;
+  return publicFixture.value.map(day => ({...day,matches:day.matches.map(match => {
+    const result = mergeLiveScore(match.result, scores[match.id]);
+    return result===match.result?match:{...match,result};
+  })}));
+});
 const publicOrganization = ref<PublicOrganization | null>(null);
 const publicTeams = ref<Array<{ id: string; entry_id:string; name: string; color: string; has_shield: boolean; category_id: string }>>([]);
 
@@ -92,7 +102,7 @@ async function loadView(){
     if (parts.value[0] === 'publico') {
       const samePositionOrganization=publicOrganization.value?.id===viewParts[1];
       const knownDraw=samePositionOrganization&&publicDrawMenu.value.some(item=>item.tournament_id===viewParts[2]);
-      publicOrganization.value = null; publicTournaments.value = []; publicTeams.value = []; publicFixture.value = []; publicDraws.value=[];publicDrawMenu.value=[];publicPositionStart.value=null;publicAnnouncedFixtures.value={};
+      publicOrganization.value = null; publicTournaments.value = []; publicTeams.value = []; publicFixture.value = []; liveScores.value={}; publicDraws.value=[];publicDrawMenu.value=[];publicPositionStart.value=null;publicAnnouncedFixtures.value={};
       if(!viewParts[1]){publicOrganizations.value=[];const organizations=await publicCatalogRead<PublicOrganizationItem[]>('catalog','/public/organizations');if(epoch!==routeEpoch)return;publicOrganizations.value=organizations;setPublicPageMeta('A la cancha · Torneos','Encontrá organizaciones, torneos, partidos, resultados y estadísticas.',`${location.origin}/`);recordFanView();return;}
       const organizationId=viewParts[1];
       const tournamentId=viewParts[2];
@@ -218,6 +228,15 @@ async function loadView(){
           const source = new EventSource(`/api/v1/public/organizations/${organizationId}/results/stream`);
           stream = source;
           source.addEventListener('result',event=>{if(stream===source && relevant(event))queueRefresh();});
+          source.addEventListener('live',(event:MessageEvent)=>{
+            if(stream!==source||!currentPublicView())return;
+            try {
+              const score=JSON.parse(event.data) as PublicLiveScore;
+              if(tournamentId&&score.tournamentId!==tournamentId)return;
+              if((liveScores.value[score.matchId]?.revision??-1)>=score.revision)return;
+              liveScores.value={...liveScores.value,[score.matchId]:score};
+            } catch { /* Al volver a conectar se recupera el último marcador guardado. */ }
+          });
           source.addEventListener('fixture',event=>{if(stream===source && relevant(event))queueRefresh();});
           source.addEventListener('draw',()=>{if(stream===source)refreshDraws();});
           source.addEventListener('error',()=>{if(stream===source)streamInterrupted=true;});
@@ -293,8 +312,8 @@ onUnmounted(()=>{
       </template>
       <template v-else-if="parts[0] === 'publico'">
         <div v-if="!publicOrganization && !error" class="fan-status" role="status">Cargando torneo…</div>
-        <PublicPositionPortal v-if="publicDraws.length && (parts[2] ? publicDraws.some(item=>item.tournament_id===parts[2]) : !publicTournaments.length)" :organization="publicOrganization" :draws="publicDraws" :menu="publicDrawMenu" :startup="publicPositionStart" :selected-tournament-id="parts[2]||''" :results-revision="publicResultsRevision" @navigate="go" />
-        <FanPortal v-else-if="publicOrganization || error" :catalog="publicCatalog" :organization="publicOrganization" :selected-tournament-id="parts[2]||''" :tournaments="publicTournaments" :fixture="publicFixture" :announced-fixtures="publicAnnouncedFixtures" :teams="publicTeams" :results-revision="publicResultsRevision" :loading="loading" :error="error" @navigate="go" />
+        <PublicPositionPortal v-if="publicDraws.length && (parts[2] ? publicDraws.some(item=>item.tournament_id===parts[2]) : !publicTournaments.length)" :organization="publicOrganization" :draws="publicDraws" :menu="publicDrawMenu" :startup="publicPositionStart" :selected-tournament-id="parts[2]||''" :results-revision="publicResultsRevision" :live-scores="liveScores" @navigate="go" />
+        <FanPortal v-else-if="publicOrganization || error" :catalog="publicCatalog" :organization="publicOrganization" :selected-tournament-id="parts[2]||''" :tournaments="publicTournaments" :fixture="fixtureWithLive" :announced-fixtures="publicAnnouncedFixtures" :teams="publicTeams" :results-revision="publicResultsRevision" :loading="loading" :error="error" @navigate="go" />
       </template>
       <template v-else><p v-if="error" role="alert">{{ error }} <a href="/">Organizaciones</a></p><p v-else role="status">Abriendo…</p></template>
     </div>

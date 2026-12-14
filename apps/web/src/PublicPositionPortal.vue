@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue';
-import type {PositionCompetition,PositionResult} from '@torneos/shared';
+import type {MatchScore,PositionCompetition,PositionResult,PublicLiveScore} from '@torneos/shared';
 import SportTabs from './SportTabs.vue';
 import PublicTournamentHeader from './PublicTournamentHeader.vue';
 import PublicTeamHeader from './PublicTeamHeader.vue';
@@ -13,7 +13,7 @@ import {closePublicDetail,pushPublicNavigation,readPublicNavigation,publicSectio
 import {trackPublicListScroll} from './match-list-navigation.ts';
 import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
-import {createPublicReads,PUBLIC_SCORER_LIMIT,publicPositionView,type PublicFixtureMatchDetail,type PublicPositionView} from './public-reads.ts';
+import {createPublicReads,mergeLiveScore,PUBLIC_SCORER_LIMIT,publicPositionView,type PublicFixtureMatchDetail,type PublicMatchResult,type PublicPositionView} from './public-reads.ts';
 import './public-tournament.css';
 import {placesQualify,publicTeamRecord,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
 
@@ -27,11 +27,11 @@ type Team={entry_id:string;team_id:string;team_name:string;color:string|null;has
 type Game={code:string;stage:'groups'|'quarterfinal'|'quadrangular';sporting_round:string;jornada_no:number|null;planned_date:string|null;home_ref:string;away_ref:string};
 export type PublicDraw={tournament_id:string;tournament_name:string;public_slug:string|null;has_emblem:boolean;timezone?:string;category_id:string;category_name:string;revision:number;snapshot:{blueprint:{name:string;opening_first_date:string;opening_second_date:string};slots:Slot[];teams?:Team[];games:Game[]}};
 export type PublicDrawLink=Omit<PublicDraw,'snapshot'>;
-type Competition={available:boolean;competition?:PositionCompetition;results?:PositionResult[];matches?:Array<{code:string;match_id:string}>;players?:Array<{registrationId:string;entryId:string;goals:number;name:string}>;defense?:Array<{entryId:string;played:number;goalsAgainst:number}>;titleExtra?:{decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null};
+type Competition={available:boolean;competition?:PositionCompetition;results?:PositionResult[];matches?:Array<{code:string;match_id:string}>;liveScores?:PublicLiveScore[];players?:Array<{registrationId:string;entryId:string;goals:number;name:string}>;defense?:Array<{entryId:string;played:number;goalsAgainst:number}>;titleExtra?:{decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null};
 export type PublicPositionStart={categoryId:string;drawRevision:number;resultsRevision:number;section:{view:PublicPositionView;data:Competition}};
 type FixtureDay={matches:PublicFixtureMatchDetail[]};
 const readPublic = createPublicReads();
-const props=defineProps<{organization:{id:string;name:string;logo_id?:string|null}|null;draws:PublicDraw[];menu:PublicDrawLink[];startup:PublicPositionStart|null;selectedTournamentId:string;resultsRevision:number}>();
+const props=defineProps<{organization:{id:string;name:string;logo_id?:string|null}|null;draws:PublicDraw[];menu:PublicDrawLink[];startup:PublicPositionStart|null;selectedTournamentId:string;resultsRevision:number;liveScores:Record<string,PublicLiveScore>}>();
 const emit=defineEmits<{navigate:[path:string]}>();
 const current=computed(()=>props.draws.find(item=>item.tournament_id===props.selectedTournamentId)||props.draws[0]);
 const tabToView:Record<string,string>={matches:'partidos',fixture:'fixture',classification:'clasificacion',scorers:'goleadores',defense:'valla',teams:'equipos'};
@@ -134,6 +134,12 @@ const matches=computed(()=>{
   if(extraGame.value&&titleExtra.value?.matchId)published.set(extraCode,titleExtra.value.matchId);
   return published;
 });
+const loadedLiveScores=computed(()=>new Map(scoreData.value?.liveScores?.map(score=>[score.matchId,score])));
+function liveForMatch(matchId: string | undefined) {
+  if(!matchId)return;
+  const initial=loadedLiveScores.value.get(matchId), update=props.liveScores[matchId];
+  return update&&(!initial||update.revision>=initial.revision)?update:initial;
+}
 const scorers=computed(()=>(competition.value?.players||[]).filter(player=>player.goals>0)
   .sort((a,b)=>b.goals-a.goals||a.name.localeCompare(b.name)).slice(0,PUBLIC_SCORER_LIMIT));
 const defense=computed(()=>[...(competition.value?.defense||[])].filter(team=>team.played>0).sort((a,b)=>a.goalsAgainst-b.goalsAgainst||b.played-a.played));
@@ -189,23 +195,26 @@ function gameTeam(game:Game,side:'home'|'away'){
   return id?byEntry.value.get(id):slots.value.get(side==='home'?game.home_ref:game.away_ref);
 }
 function gameName(game:Game,side:'home'|'away'){return gameTeam(game,side)?.team_name||refName(side==='home'?game.home_ref:game.away_ref);}
-function gameScore(game:Game){
-  if(game.code===extraCode){const score=titleExtra.value?.score;return score?`${score.home} : ${score.away}`:undefined;}
-  const score=results.value.get(game.code);
-  return score?`${score.homeGoals} : ${score.awayGoals}`:undefined;
+function gameResult(game:Game):PublicMatchResult|null{
+  const extra=game.code===extraCode?titleExtra.value?.score:null;
+  const official=results.value.get(game.code);
+  if(extra)return {status:'official',score:{home:extra.home,away:extra.away},shootout:{home:extra.homePenalties,away:extra.awayPenalties}};
+  if(official)return {status:'official',score:{home:official.homeGoals,away:official.awayGoals},shootout:{home:official.homePenalties,away:official.awayPenalties}};
+  return mergeLiveScore(null,liveForMatch(matches.value.get(game.code)));
 }
-function result(game:Game){return gameScore(game)||'–';}
+function scoreLabel(score: MatchScore | undefined){return score?`${score.home} : ${score.away}`:undefined;}
+function result(game:Game){return scoreLabel(gameResult(game)?.score)||'–';}
 const teamMatches=computed<TeamMatch[]>(()=>{
   const entryId=selectedTeam.value?.entry_id;
   if(!entryId)return [];
   const games=extraGame.value?[...allGames.value,extraGame.value]:allGames.value;
   return games.filter(game=>gameTeam(game,'home')?.entry_id===entryId||gameTeam(game,'away')?.entry_id===entryId).map(game=>{
-    const score=gameScore(game);
+    const result=gameResult(game);
     return {
       kind:'partido',id:game.code,home:gameName(game,'home'),away:gameName(game,'away'),
       homeEntryId:gameTeam(game,'home')?.entry_id,awayEntryId:gameTeam(game,'away')?.entry_id,
       date:game.planned_date,round:game.jornada_no?dayTitle(game.jornada_no):roundTitle(game.sporting_round),
-      status:score?'official':undefined,score,
+      status:result?.status,score:scoreLabel(result?.score),
     };
   });
 });
@@ -219,16 +228,15 @@ function displayTeam(team:Team|Slot|undefined,name=team?.team_name||'Por definir
   return {name,teamId:team?.team_id,entryId:team?.entry_id,color:team?.color,hasShield:team?.has_shield};
 }
 function matchItem(game:Game):PublicMatchListItem {
-  const score=results.value.get(game.code);
-  const extraScore=game.code===extraCode?titleExtra.value?.score:null;
-  const penalties=score||extraScore;
+  const result=gameResult(game);
+  const penalties=result?.shootout;
   return {
     detail:{kind:'partido',id:game.code},
     home:displayTeam(gameTeam(game,'home'),gameName(game,'home')),
     away:displayTeam(gameTeam(game,'away'),gameName(game,'away')),
-    date:game.planned_date,label:game.code===extraCode?undefined:roundTitle(game.sporting_round),score:gameScore(game),
-    status:score||extraScore?'official':undefined,
-    shootout:penalties&&(penalties.homePenalties||penalties.awayPenalties)?`${penalties.homePenalties} : ${penalties.awayPenalties}`:undefined,
+    date:game.planned_date,label:game.code===extraCode?undefined:roundTitle(game.sporting_round),score:scoreLabel(result?.score),
+    status:result?.status,
+    shootout:penalties&&(penalties.home||penalties.away)?scoreLabel(penalties):undefined,
   };
 }
 const matchSections=computed<PublicMatchSection[]>(()=>{
@@ -262,14 +270,14 @@ const selectedMatchView=computed(()=>{
   const game=selectedGame.value;
   if(!game)return;
   const item=matchItem(game), detail=selectedMatch.value;
-  const official=results.value.get(game.code), extraScore=game.code===extraCode?titleExtra.value?.score:null;
-  const score=detail?.result?.score||(official?{home:official.homeGoals,away:official.awayGoals}:extraScore??undefined);
-  const shootout=detail?.result?.shootout;
+  const listed=gameResult(game), saved=detail?.result;
+  const result=listed?.status==='official'?listed:mergeLiveScore(saved??listed,liveForMatch(matches.value.get(game.code)));
+  const shootout=result?.shootout;
   return {
     home:detail?{...item.home,name:detail.home_name}:item.home,away:detail?{...item.away,name:detail.away_name}:item.away,
     title:game.code===extraCode?'Partido extra':`${roundTitle(game.sporting_round)} · ${dayTitle(game.jornada_no??0)}`,
     metadata:[detail?.match_date?date(detail.match_date):gameDate(game),detail?.match_time,detail?.venue_name].filter(Boolean).join(' · '),
-    score,status:detail?.result?.status??item.status,
+    score:result?.score,status:result?.status,
     shootout:shootout&&(shootout.home||shootout.away)?`${shootout.home} : ${shootout.away}`:item.shootout,
   };
 });
@@ -322,8 +330,9 @@ function openMatch(code:string){
   selectedGame.value=game;
   if(!restoringNavigation)pushPublicNavigation('partidos',{kind:'partido',id:code});
 }
-watch([()=>selectedGame.value?.code,()=>scoreSection.value?.revision,()=>selectedGame.value&&matches.value.get(selectedGame.value.code),scope,matchRetry],
-  async([code,revision,id,key,attempt],_previous,onCleanup)=>{
+const selectedMatchId=computed(()=>selectedGame.value?matches.value.get(selectedGame.value.code):undefined);
+watch([()=>selectedGame.value?.code,()=>scoreSection.value?.revision,selectedMatchId,()=>liveForMatch(selectedMatchId.value)?.revision,scope,matchRetry],
+  async([code,revision,id,liveRevision,key,attempt],_previous,onCleanup)=>{
     matchLoading.value=false;
     matchFailed.value=false;
     if(!code||revision!==props.resultsRevision)return;
@@ -332,7 +341,7 @@ watch([()=>selectedGame.value?.code,()=>scoreSection.value?.revision,()=>selecte
     let active=true;
     onCleanup(()=>{active=false;});
     try{
-      const days=await readPublic<FixtureDay[]>(`/organizations/${props.organization.id}/fixture?partido=${id}`,`${key}:${revision}:${attempt}`);
+      const days=await readPublic<FixtureDay[]>(`/organizations/${props.organization.id}/fixture?partido=${id}`,`${key}:${revision}:${liveRevision??''}:${attempt}`);
       if(active){
         selectedMatch.value=days[0]?.matches.find(match=>match.id===id)||null;
         matchFailed.value=!selectedMatch.value;
@@ -422,10 +431,10 @@ onUnmounted(()=>window.removeEventListener('popstate',restorePublicLocation));
             <PublicStandingsTable :rows="groupStandingRows" :organization-id="organization?.id" public-draw @open-team="openTeamEntry" />
           </template>
           <PublicStandingsTable v-else-if="classificationTab==='general'" :rows="generalStandingRows" :organization-id="organization?.id" public-draw @open-team="openTeamEntry" />
-          <template v-else-if="classificationTab==='quarterfinals'"><div v-for="game in allGames.filter(item=>item.stage==='quarterfinal')" :key="game.code" class="public-stage"><small>Llave {{ game.code.slice(2) }} · J{{ game.jornada_no }} · {{ gameDate(game) }}</small><strong><PublicTeamLink :entry-id="gameTeam(game,'home')?.entry_id" :name="gameName(game,'home')" @open="openTeamEntry">{{ gameName(game,'home') }}</PublicTeamLink> <em>{{ result(game) }}</em> <PublicTeamLink :entry-id="gameTeam(game,'away')?.entry_id" :name="gameName(game,'away')" @open="openTeamEntry">{{ gameName(game,'away') }}</PublicTeamLink></strong><small v-if="results.get(game.code)?.homeGoals===results.get(game.code)?.awayGoals&&results.get(game.code)?.homePenalties!==results.get(game.code)?.awayPenalties">Penales {{ results.get(game.code)?.homePenalties }} : {{ results.get(game.code)?.awayPenalties }}</small><button v-if="matches.has(game.code)" type="button" :data-match-list-id="game.code" @click="openMatch(game.code)">Ver partido ›</button></div></template>
+          <template v-else-if="classificationTab==='quarterfinals'"><div v-for="game in allGames.filter(item=>item.stage==='quarterfinal')" :key="game.code" class="public-stage"><small>Llave {{ game.code.slice(2) }} · J{{ game.jornada_no }} · {{ gameDate(game) }}<template v-if="gameResult(game)?.status==='live'"> · En vivo</template></small><strong><PublicTeamLink :entry-id="gameTeam(game,'home')?.entry_id" :name="gameName(game,'home')" @open="openTeamEntry">{{ gameName(game,'home') }}</PublicTeamLink> <em>{{ result(game) }}</em> <PublicTeamLink :entry-id="gameTeam(game,'away')?.entry_id" :name="gameName(game,'away')" @open="openTeamEntry">{{ gameName(game,'away') }}</PublicTeamLink></strong><small v-if="results.get(game.code)?.homeGoals===results.get(game.code)?.awayGoals&&results.get(game.code)?.homePenalties!==results.get(game.code)?.awayPenalties">Penales {{ results.get(game.code)?.homePenalties }} : {{ results.get(game.code)?.awayPenalties }}</small><button v-if="matches.has(game.code)" type="button" :data-match-list-id="game.code" @click="openMatch(game.code)">Ver partido ›</button></div></template>
           <template v-else>
             <PublicStandingsTable :rows="finalStandingRows" :organization-id="organization?.id" public-draw @open-team="openTeamEntry" />
-            <div v-for="game in allGames.filter(item=>item.stage==='quadrangular')" :key="game.code" class="public-stage"><small>{{ roundTitle(game.sporting_round) }} · J{{ game.jornada_no }} · {{ gameDate(game) }}</small><strong><PublicTeamLink :entry-id="gameTeam(game,'home')?.entry_id" :name="gameName(game,'home')" @open="openTeamEntry">{{ gameName(game,'home') }}</PublicTeamLink> <em>{{ result(game) }}</em> <PublicTeamLink :entry-id="gameTeam(game,'away')?.entry_id" :name="gameName(game,'away')" @open="openTeamEntry">{{ gameName(game,'away') }}</PublicTeamLink></strong><button v-if="matches.has(game.code)" type="button" :data-match-list-id="game.code" @click="openMatch(game.code)">Ver partido ›</button></div><div v-if="competition?.titleExtra?.decision==='extra'" class="public-stage"><small>Partido extra</small><button v-if="competition.titleExtra.matchId" type="button" @click="openMatch(extraCode)">Ver partido ›</button><strong><PublicTeamLink :entry-id="competition.titleExtra.homeEntryId" :name="byEntry.get(competition.titleExtra.homeEntryId||'')?.team_name||'Equipo'" @open="openTeamEntry">{{ byEntry.get(competition.titleExtra.homeEntryId||'')?.team_name }}</PublicTeamLink> <em>{{ competition.titleExtra.score?`${competition.titleExtra.score.home} : ${competition.titleExtra.score.away}`:'–' }}</em> <PublicTeamLink :entry-id="competition.titleExtra.awayEntryId" :name="byEntry.get(competition.titleExtra.awayEntryId||'')?.team_name||'Equipo'" @open="openTeamEntry">{{ byEntry.get(competition.titleExtra.awayEntryId||'')?.team_name }}</PublicTeamLink></strong><small v-if="competition.titleExtra.score?.home===competition.titleExtra.score?.away&&competition.titleExtra.score?.homePenalties!==competition.titleExtra.score?.awayPenalties">Penales {{ competition.titleExtra.score?.homePenalties }} : {{ competition.titleExtra.score?.awayPenalties }}</small><strong v-if="competition?.titleExtra?.winnerEntryId">🏆 Campeón: {{ byEntry.get(competition.titleExtra.winnerEntryId)?.team_name }}</strong></div></template>
+            <div v-for="game in allGames.filter(item=>item.stage==='quadrangular')" :key="game.code" class="public-stage"><small>{{ roundTitle(game.sporting_round) }} · J{{ game.jornada_no }} · {{ gameDate(game) }}<template v-if="gameResult(game)?.status==='live'"> · En vivo</template></small><strong><PublicTeamLink :entry-id="gameTeam(game,'home')?.entry_id" :name="gameName(game,'home')" @open="openTeamEntry">{{ gameName(game,'home') }}</PublicTeamLink> <em>{{ result(game) }}</em> <PublicTeamLink :entry-id="gameTeam(game,'away')?.entry_id" :name="gameName(game,'away')" @open="openTeamEntry">{{ gameName(game,'away') }}</PublicTeamLink></strong><button v-if="matches.has(game.code)" type="button" :data-match-list-id="game.code" @click="openMatch(game.code)">Ver partido ›</button></div><div v-if="competition?.titleExtra?.decision==='extra'" class="public-stage"><small>Partido extra</small><button v-if="competition.titleExtra.matchId" type="button" @click="openMatch(extraCode)">Ver partido ›</button><strong><PublicTeamLink :entry-id="competition.titleExtra.homeEntryId" :name="byEntry.get(competition.titleExtra.homeEntryId||'')?.team_name||'Equipo'" @open="openTeamEntry">{{ byEntry.get(competition.titleExtra.homeEntryId||'')?.team_name }}</PublicTeamLink> <em>{{ competition.titleExtra.score?`${competition.titleExtra.score.home} : ${competition.titleExtra.score.away}`:'–' }}</em> <PublicTeamLink :entry-id="competition.titleExtra.awayEntryId" :name="byEntry.get(competition.titleExtra.awayEntryId||'')?.team_name||'Equipo'" @open="openTeamEntry">{{ byEntry.get(competition.titleExtra.awayEntryId||'')?.team_name }}</PublicTeamLink></strong><small v-if="competition.titleExtra.score?.home===competition.titleExtra.score?.away&&competition.titleExtra.score?.homePenalties!==competition.titleExtra.score?.awayPenalties">Penales {{ competition.titleExtra.score?.homePenalties }} : {{ competition.titleExtra.score?.awayPenalties }}</small><strong v-if="competition?.titleExtra?.winnerEntryId">🏆 Campeón: {{ byEntry.get(competition.titleExtra.winnerEntryId)?.team_name }}</strong></div></template>
         </section>
         <section v-else-if="tab==='scorers'" id="public-position-scorers-panel" role="tabpanel" aria-labelledby="public-position-scorers-tab">
           <p v-if="!scorerRows.length" class="public-hint">Aún no hay goleadores publicados.</p>
