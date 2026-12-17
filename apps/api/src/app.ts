@@ -14,7 +14,7 @@ import { accessSchema, organizationSchema, loginSchema, brandSchema, tokenSchema
 import { digest, opaqueToken, csrfFor, safeEquals, hashPassword, verifyPassword, documentFingerprint, encryptDocument, decryptDocument, normalizeDocument } from './security.ts';
 import type { Config } from './config.ts';
 import { approvedGoodFaithPdf } from './private-pdf.ts';
-import { includeQuickPlayers } from './quick-good-faith.ts';
+import { approveMatchEventPlayers, includeQuickPlayers } from './quick-good-faith.ts';
 import { registerPrivateExports } from './private-exports.ts';
 import { categoryStatistics, playerStatNames, withDocumentedTiebreaks } from './statistics.ts';
 import { activeSuspensionReasons, recordSuspensionService, registerDisciplineRoutes } from './discipline.ts';
@@ -232,7 +232,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const { rows: [goodFaith] } = await pool.query("SELECT version,snapshot FROM good_faith_versions WHERE organization_id=$1 AND entry_id=$2 AND status='approved' ORDER BY version DESC LIMIT 1", [organizationId, entry]);
     if (!goodFaith) fail(409, 'GOOD_FAITH_REQUIRED', 'Aprobá la lista de buena fe antes de armar la planilla.');
     const { rows: addedByActa } = await pool.query(`SELECT DISTINCT pr.id registration_id FROM player_registrations pr
-      JOIN audit_logs a ON a.organization_id=pr.organization_id AND a.resource_id=pr.id AND a.action='match.quick_player_approved'
+      JOIN audit_logs a ON a.organization_id=pr.organization_id AND a.resource_id=pr.id AND a.action IN ('match.quick_player_approved','match.player_approved')
       WHERE pr.organization_id=$1 AND pr.entry_id=$2 AND pr.status='approved' AND pr.reverted_at IS NULL`, [organizationId, entry]);
     const { rows: removed } = await pool.query('SELECT id FROM player_registrations WHERE organization_id=$1 AND entry_id=$2 AND reverted_at IS NOT NULL',[organizationId,entry]);
     const removedIds = new Set(removed.map(row=>row.id));
@@ -3582,33 +3582,7 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       const {rows:[signs]}=await client.query('SELECT count(*)::int total FROM match_acta_signoffs WHERE organization_id=$1 AND snapshot_id=$2',[organizationId,record.submission_id]);
       if (signs.total<2 && !input.overrideSignoffs) fail(409,'SIGNOFFS_PENDING','Faltan conformidades de los equipos. Marcá la aprobación excepcional y justificá el motivo.');
       const result=await appendActa(client,organizationId,match,record,'approved',input.reason,actor.user_id);
-      // Las actas iniciadas antes de la aprobación inmediata pueden conservar altas en borrador.
-      const actaEvents = result.snapshot.events as MatchJournalEvent[];
-      const voidedEventIds = new Set(actaEvents.filter(event => event.kind === 'void').map(event => event.voidsEventId));
-      const activePlayers = [...new Set(actaEvents.filter(event => event.kind !== 'void' && !voidedEventIds.has(event.id))
-        .map(event => event.registrationId).filter((id): id is string => !!id))];
-      if (activePlayers.length) {
-        const { rows: legacyQuick } = await client.query<{ registration_id: string; entry_id: string }>(`SELECT DISTINCT a.resource_id registration_id,pr.entry_id
-          FROM audit_logs a JOIN player_registrations pr ON pr.organization_id=a.organization_id AND pr.id=a.resource_id
-          WHERE a.organization_id=$1 AND a.action='match.quick_player_created' AND a.after_data->>'matchId'=$2
-            AND a.resource_id=ANY($3::uuid[]) AND pr.reverted_at IS NULL AND pr.status IN ('draft','submitted')
-          ORDER BY pr.entry_id`, [organizationId, match, activePlayers]);
-        for (const entryId of new Set(legacyQuick.map(player => player.entry_id))) {
-          await client.query('SELECT id FROM team_entries WHERE organization_id=$1 AND id=$2 FOR UPDATE', [organizationId, entryId]);
-          const ids = legacyQuick.filter(player => player.entry_id === entryId).map(player => player.registration_id);
-          const { rows: approvedQuick } = await client.query<{ id: string }>(`UPDATE player_registrations SET status='approved',revision=revision+1,updated_at=now()
-            WHERE organization_id=$1 AND entry_id=$2 AND id=ANY($3::uuid[]) AND reverted_at IS NULL AND status IN ('draft','submitted') RETURNING id`,
-            [organizationId, entryId, ids]);
-          const approvedIds = approvedQuick.map(player => player.id);
-          if (!approvedIds.length) continue;
-          await client.query(`INSERT INTO player_publications(organization_id,registration_id,visible,reason,decided_by)
-            SELECT $1,candidate.id,true,'Nombre publicado con el acta oficial del partido',$3
-            FROM unnest($2::uuid[]) AS candidate(id) ON CONFLICT (organization_id,registration_id) DO NOTHING`, [organizationId, approvedIds, actor.user_id]);
-          for (const id of approvedIds) await audit(client, actor.user_id, organizationId, 'match.quick_player_approved', id,
-            'Jugador incorporado por acta oficial', null, { matchId: match, entryId });
-          await includeQuickPlayers(client, organizationId, entryId, approvedIds, actor.user_id, 'Alta aprobada con el acta oficial');
-        }
-      }
+      await approveMatchEventPlayers(client, organizationId, match, result.snapshot.events, actor.user_id);
       const {rows:[tie]}=await client.query(`SELECT s.id,s.phase_id,s.stage,s.match_id,s.return_match_id,s.decider_match_id,m.home_entry_id,m.away_entry_id,p.rule_version,p.category_id
         FROM fixture_bracket_slots s JOIN draft_matches m ON m.organization_id=s.organization_id AND m.id=s.match_id
         JOIN fixture_phases p ON p.organization_id=s.organization_id AND p.id=s.phase_id

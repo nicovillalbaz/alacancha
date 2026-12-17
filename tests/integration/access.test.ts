@@ -456,7 +456,9 @@ test('Sanber sintético: abrir un cruce prepara cinco partidos, publica sin fech
     const incident={...goal,clientEventId:randomUUID(),kind:'incident',period:null,minute:null,incidentNote:'Constancia interna sintética'};
     const noted=await request(adminA,'POST',eventPath,incident);
     assert.equal(noted.statusCode,201,noted.body);
-    const finalGoal=await request(adminA,'POST',eventPath,{...goal,clientEventId:randomUUID()});
+    const existingScorer=await request(adminA,'POST',`/organizations/${ids.a}/entries/${input.homeEntryId}/players`,{givenNames:'Goleador',familyNames:'Registrado',shirtNumber:10});
+    assert.equal(existingScorer.statusCode,201,existingScorer.body);
+    const finalGoal=await request(adminA,'POST',eventPath,{...goal,clientEventId:randomUUID(),registrationId:existingScorer.json().id});
     assert.equal(finalGoal.statusCode,201,finalGoal.body);
     const revision=finalGoal.json().revision;
     const current=await detail();
@@ -487,6 +489,9 @@ test('Sanber sintético: abrir un cruce prepara cinco partidos, publica sin fech
     assert.equal(official.json().record.live,false);
     assert.equal((await request(adminA,'POST',`${matchPath}/acta/finalize-live`,finalize)).json().id,official.json().id);
     assert.equal((await detail()).status,'official');
+    assert.ok((await detail()).events.some((event:any)=>event.kind==='goal'&&event.name==='Goleador Registrado'));
+    const publishedStats=(await app.inject(`/api/v1/public/organizations/${ids.a}/categories/${categoryId}/statistics`)).json();
+    assert.ok(publishedStats.scorers.some((player:any)=>player.name==='Goleador Registrado'&&player.goals===1));
     assert.equal((await request(adminA,'POST',`${matchPath}/record/start`,{live:true})).json().code,'LIVE_MATCH_CLOSED');
     assert.equal((await request(adminA,'POST',eventPath,{...goal,clientEventId:randomUUID()})).json().code,'RECORD_LOCKED');
     const {rows:snapshots}=await pool.query('SELECT revision FROM match_record_outbox WHERE organization_id=$1 AND match_id=$2 AND kind=\'match.live\' ORDER BY revision',[ids.a,matchId]);
@@ -1563,10 +1568,30 @@ test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta 
     teamEntryId:started.json().away.entryId,registrationId:nameOnly.json().id,period:null,minute:null});
   assert.equal(lateCard.statusCode,201,lateCard.body);
   assert.equal(lateCard.json().away.players.find((player:any)=>player.registrationId===nameOnly.json().id).shirtNumber,0);
+  const existingGoal={clientEventId:randomUUID(),kind:'goal',teamEntryId:started.json().away.entryId,registrationId:nameOnly.json().id,period:'ST',minute:null};
+  assert.equal((await request(adminB,'POST',`${root}/matches/${match.id}/events`,existingGoal)).statusCode,403);
+  assert.equal((await request(adminA,'POST',`${root}/matches/${match.id}/events`,existingGoal)).statusCode,201);
+  const minor=await request(adminA,'POST',`${root}/entries/${started.json().away.entryId}/players`,{givenNames:'Menor',familyNames:'Sintético',birthDate:'2020-01-01'});
+  assert.equal(minor.statusCode,201,minor.body);
+  const minorCard=await request(adminA,'POST',`${root}/matches/${match.id}/events`,{...existingGoal,clientEventId:randomUUID(),kind:'yellow',registrationId:minor.json().id});
+  assert.equal(minorCard.statusCode,201,minorCard.body);
+  const voidedGoal=await request(adminA,'POST',`${root}/matches/${match.id}/events`,{...existingGoal,clientEventId:randomUUID(),teamEntryId,registrationId:ordinaryId});
+  assert.equal(voidedGoal.statusCode,201,voidedGoal.body);
+  assert.equal((await request(adminA,'POST',`${root}/matches/${match.id}/events/${voidedGoal.json().events.at(-1).id}/void`,{clientEventId:randomUUID(),reason:'Gol sintético anulado'})).statusCode,201);
   const {rows:[frozenAfterEvent]}=await pool.query('SELECT roster_snapshot FROM match_records WHERE organization_id=$1 AND match_id=$2',[ids.a,match.id]);
   assert.ok(frozenAfterEvent.roster_snapshot.away.some((player:any)=>player.registrationId===nameOnly.json().id));
   assert.equal((await request(adminA,'POST',`${root}/matches/${match.id}/acta/submit`,{reason:'Agregar goleador'})).statusCode,201);
   assert.equal((await request(adminA,'POST',`${root}/matches/${match.id}/acta/approve`,{reason:'Rectificación de prueba',overrideSignoffs:true})).statusCode,201);
+  const {rows:approvedPublications}=await pool.query(`SELECT pr.id,pr.status,pub.visible FROM player_registrations pr LEFT JOIN player_publications pub
+    ON pub.organization_id=pr.organization_id AND pub.registration_id=pr.id WHERE pr.organization_id=$1 AND pr.id=ANY($2::uuid[])`,[ids.a,[nameOnly.json().id,minor.json().id,ordinaryId]]);
+  assert.deepEqual(approvedPublications.find(row=>row.id===nameOnly.json().id),{id:nameOnly.json().id,status:'approved',visible:true});
+  assert.deepEqual(approvedPublications.find(row=>row.id===minor.json().id),{id:minor.json().id,status:'approved',visible:false});
+  assert.notEqual(approvedPublications.find(row=>row.id===ordinaryId)?.status,'approved');
+  const correctedScorers=(await app.inject(`${publicDraws}/${categoryId}/competition?vista=goleadores`)).json().players;
+  assert.ok(correctedScorers.some((player:any)=>player.name==='Mario Gómez'&&player.goals===1));
+  const correctedDetail=await app.inject(publicDetailPath);
+  assert.match(correctedDetail.body,/Mario Gómez/);
+  assert.doesNotMatch(correctedDetail.body,/Menor Sintético|Martín Rivas/);
   assert.equal((await pool.query('SELECT status FROM player_registrations WHERE organization_id=$1 AND id=$2',[ids.a,laterId])).rows[0].status,'approved');
   assert.equal((await pool.query("SELECT max(version)::int version FROM good_faith_versions WHERE organization_id=$1 AND entry_id=$2 AND status='approved'",[ids.a,teamEntryId])).rows[0].version,automaticList.version+2);
   assert.equal((await pool.query("SELECT count(*)::int total FROM audit_logs WHERE organization_id=$1 AND action='match.quick_player_approved' AND resource_id=$2",[ids.a,laterId])).rows[0].total,1);
@@ -2668,7 +2693,9 @@ test('T05: captura privada congela planillas, guarda eventos una vez y deshace s
     assert.equal(team.statusCode, 201, team.body); entries.push(team.json().entryId);
     const player = await request(adminA, 'POST', `${root}/entries/${team.json().entryId}/players`, { givenNames: `Jugador ${n}`, familyNames: 'Sintético', documentKind: 'ci', documentNumber: `${runId}5100${n}`, birthDate: '2000-01-01', registrationNumber: `ACTA-${n}`, origin: { kind: 'unknown' } });
     assert.equal(player.statusCode, 201, player.body); registrations.push(player.json().id);
-    if(n===0){const reserve=await request(adminA,'POST',`${root}/entries/${team.json().entryId}/players`,{givenNames:'Suplente',familyNames:'Sintético',documentKind:'ci',documentNumber:`${runId}51999`,birthDate:'2000-01-01',registrationNumber:'ACTA-BANCA',origin:{kind:'unknown'}});assert.equal(reserve.statusCode,201,reserve.body);benchRegistration=reserve.json().id;benchEntry=team.json().entryId;}
+    assert.equal((await request(adminA,'POST',`${root}/registrations/${player.json().id}/publication`,{visible:false,reason:'Reserva explícita de nombre sintético'})).statusCode,200);
+    if(n===0){const reserve=await request(adminA,'POST',`${root}/entries/${team.json().entryId}/players`,{givenNames:'Suplente',familyNames:'Sintético',documentKind:'ci',documentNumber:`${runId}51999`,birthDate:'2000-01-01',registrationNumber:'ACTA-BANCA',origin:{kind:'unknown'}});assert.equal(reserve.statusCode,201,reserve.body);benchRegistration=reserve.json().id;benchEntry=team.json().entryId;
+      assert.equal((await request(adminA,'POST',`${root}/registrations/${benchRegistration}/publication`,{visible:false,reason:'Reserva explícita de nombre sintético'})).statusCode,200);}
   }
   const fixturePath = `${root}/categories/${categoryId}/fixture`;
   assert.equal((await request(adminA, 'POST', `${fixturePath}/phase`, {})).statusCode, 201);

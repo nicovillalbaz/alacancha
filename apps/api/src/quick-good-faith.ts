@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { audit } from '@torneos/db';
+import { projectMatchJournal, type MatchJournalEvent } from '@torneos/shared';
+import { canonicalRegistrationId, registrationMerges } from './player-registration-merges.ts';
 
 type Member = {
   registrationId: string;
@@ -59,4 +61,46 @@ export async function includeQuickPlayers(
       { entryId, version: version + 1, id: pendingId });
   }
   return true;
+}
+
+export async function approveMatchEventPlayers(
+  client: PoolClient, organizationId: string, matchId: string, events: MatchJournalEvent[], actorId: string,
+): Promise<string[]> {
+  const { rows: [match] } = await client.query<{home_entry_id:string;away_entry_id:string}>(
+    'SELECT home_entry_id,away_entry_id FROM draft_matches WHERE organization_id=$1 AND id=$2', [organizationId, matchId]);
+  if (!match) return [];
+
+  const active = projectMatchJournal(events, match.home_entry_id, match.away_entry_id).active;
+  if (!active.some(event => event.registrationId || event.relatedRegistrationId)) return [];
+
+  const entries = [match.home_entry_id, match.away_entry_id].sort();
+  const merges = await registrationMerges(client, organizationId, {entryIds: entries});
+  const approved: string[] = [];
+  for (const entryId of entries) {
+    const ids = [...new Set(active.filter(event => event.teamEntryId === entryId)
+      .flatMap(event => [event.registrationId, event.relatedRegistrationId])
+      .filter((id): id is string => !!id)
+      .map(id => canonicalRegistrationId(merges, id)))];
+    if (!ids.length) continue;
+
+    await client.query('SELECT id FROM team_entries WHERE organization_id=$1 AND id=$2 FOR UPDATE', [organizationId, entryId]);
+    const { rows } = await client.query<{id:string}>(`UPDATE player_registrations SET status='approved',revision=revision+1,updated_at=now()
+      WHERE organization_id=$1 AND entry_id=$2 AND id=ANY($3::uuid[]) AND reverted_at IS NULL AND status IN ('draft','submitted') RETURNING id`,
+    [organizationId, entryId, ids]);
+    const approvedIds = rows.map(player => player.id);
+    if (!approvedIds.length) continue;
+
+    await client.query(`INSERT INTO player_publications(organization_id,registration_id,visible,reason,decided_by)
+      SELECT pr.organization_id,pr.id, (p.birth_date IS NULL OR p.birth_date<=(CURRENT_DATE-INTERVAL '18 years')::date),
+        CASE WHEN p.birth_date>(CURRENT_DATE-INTERVAL '18 years')::date THEN 'Nombre deportivo reservado por edad'
+          ELSE 'Nombre publicado con el acta oficial del partido' END,$3
+      FROM player_registrations pr JOIN players p ON p.organization_id=pr.organization_id AND p.id=pr.player_id
+      WHERE pr.organization_id=$1 AND pr.id=ANY($2::uuid[]) ON CONFLICT (organization_id,registration_id) DO NOTHING`,
+    [organizationId, approvedIds, actorId]);
+    for (const id of approvedIds) await audit(client, actorId, organizationId, 'match.player_approved', id,
+      'Jugador incorporado por acta oficial', null, {matchId, entryId});
+    await includeQuickPlayers(client, organizationId, entryId, approvedIds, actorId, 'Alta aprobada con el acta oficial');
+    approved.push(...approvedIds);
+  }
+  return approved;
 }
