@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DatabasePool } from '@torneos/db';
-import { categoryStatistics, playerStatNames, withDocumentedTiebreaks } from './statistics.ts';
+import { categoryStatistics, playerStatNames, tournamentScorers, withDocumentedTiebreaks } from './statistics.ts';
 import { flyerSizes, type FlyerKind, type FlyerSize, type FlyerSnapshot } from './flyer-template.ts';
 import { positionCompetitionState } from './position-competition.ts';
 
@@ -155,10 +155,10 @@ export async function loadFlyerSource(pool:DatabasePool,org:string,kind:FlyerKin
    const page=pages[pageNo-1];Object.assign(snapshot,{title:'Tabla de posiciones',kicker:category.tournament_name,competition:category.edition_name,subline:page.label,footer:'',lines:page.lines,totalPages:pages.length,pageLabels:pages.map(item=>item.label),entryIds:projection.entries.map(entry=>entry.id),sourceRevision:null});return snapshot;
   }
   if(kind==='scorers'){
-   const names=await playerStatNames(pool,org,projection.players.map(player=>player.registrationId));
-   const scored=projection.players.filter(player=>player.goals>0 && names.get(player.registrationId)?.publicName).sort((a,b)=>b.goals-a.goals || (names.get(a.registrationId)?.name||'').localeCompare(names.get(b.registrationId)?.name||'','es'));
+   const {scorers:result}=await tournamentScorers(pool,org,sourceId,projection.players,true);
+   const scored=result.sort((a,b)=>b.goals-a.goals || a.name.localeCompare(b.name,'es'));
    if(!scored.length)conflict('Todavía no hay goleadores con nombre autorizado para publicar.');
-   const page=linesPage(scored,size,pageNo);Object.assign(snapshot,{title:'Goleadores',kicker:category.tournament_name,competition:category.edition_name,subline:usefulCategory(category.name),footer:`${projection.officialMatches} partidos oficiales`,lines:page.items.map(player=>{const team=projection.entries.find(entry=>entry.id===player.entryId);return {left:names.get(player.registrationId)!.name,right:String(player.goals),sub:team?.name||'Equipo',homeName:team?.name||'Equipo',homeAssetId:assets.get(player.entryId)||null};}),totalPages:page.total,entryIds:projection.entries.map(entry=>entry.id),scorerRegistrationIds:scored.map(player=>player.registrationId)});return snapshot;
+   const page=linesPage(scored,size,pageNo);Object.assign(snapshot,{title:'Goleadores',kicker:category.tournament_name,competition:category.edition_name,subline:usefulCategory(category.name),footer:`${projection.officialMatches} partidos oficiales`,lines:page.items.map(player=>{const team=projection.entries.find(entry=>entry.id===player.entryId);return {left:player.name,right:String(player.goals),sub:team?.name||'Equipo',homeName:team?.name||'Equipo',homeAssetId:assets.get(player.entryId)||null};}),totalPages:page.total,entryIds:projection.entries.map(entry=>entry.id),scorerRegistrationIds:scored.flatMap(player=>player.sourceRegistrationIds)});return snapshot;
   }
   const rows=projection.defense.filter(total=>total.played>0).map(total=>{const team=projection.entries.find(entry=>entry.id===total.entryId);return {left:team?.name||'Equipo',right:`${total.goalsAgainst} GC`,sub:`${total.played} PJ`,homeName:team?.name||'Equipo',homeAssetId:assets.get(total.entryId)||null};}).sort((a,b)=>Number.parseInt(a.right)-Number.parseInt(b.right)||a.left.localeCompare(b.left,'es'));
   if(!rows.length)conflict('Todavía no hay partidos oficiales para esta tabla.');

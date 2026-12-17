@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DatabasePool } from '@torneos/db';
-import { deriveOfficialStatistics, ruleSchema, type OfficialStatMatch, type StatEntry } from '@torneos/shared';
+import { deriveOfficialStatistics, ruleSchema, type OfficialStatMatch, type PlayerStat, type StatEntry } from '@torneos/shared';
 import { attributeMatchEvents, canonicalRegistrationId, registrationMerges } from './player-registration-merges.ts';
 import { publicPlayerName } from './public-team-roster.ts';
 
@@ -94,6 +94,76 @@ export async function playerStatNames(pool: DatabasePool, organizationId: string
   return new Map<string,Name>(rows.map(row => [row.source_id, {
     registrationId:row.id, name:`${row.given_names} ${row.family_names}`, publicName:row.public_name, shirtNumber:row.shirt_number,
   }]));
+}
+
+type ScorerStat = Pick<PlayerStat, 'registrationId' | 'entryId' | 'goals'> & Partial<PlayerStat>;
+type ScorerRegistration = { id:string; player_id:string; entry_id:string; name:string; public_name:boolean; active_registration:boolean; team_public:boolean };
+type TournamentScorer = PlayerStat & {name:string; publicName:boolean; teamGoals?:Array<{entryId:string;goals:number}>; sourceRegistrationIds:string[]};
+
+/** Combina los goles de una identidad dentro de la categoría y conserva su atribución a cada equipo. */
+export async function tournamentScorers(pool: DatabasePool, organizationId: string, categoryId: string, players: ScorerStat[], publicOnly: boolean) {
+  const goalIds = players.filter(player => player.goals > 0).map(player => player.registrationId);
+  if (!goalIds.length) return {scorers: [] as TournamentScorer[], unlistedGoals: 0};
+
+  const {rows} = await pool.query<ScorerRegistration>(`WITH identities AS (
+      SELECT DISTINCT pr.player_id FROM player_registrations pr JOIN team_entries e ON e.organization_id=pr.organization_id AND e.id=pr.entry_id
+      WHERE pr.organization_id=$1 AND e.category_id=$2 AND pr.id=ANY($3::uuid[])
+    )
+    SELECT pr.id,pr.player_id,pr.entry_id,p.given_names||' '||p.family_names name,(${publicPlayerName}) public_name,
+      (e.status='active' AND e.public_visible) team_public,
+      (pr.reverted_at IS NULL AND pr.status='approved' AND e.status='active' AND
+        (movement.id IS NULL OR (movement.status='approved' AND movement.starts_on<=CURRENT_DATE AND (movement.ends_on IS NULL OR movement.ends_on>=CURRENT_DATE)))) active_registration
+    FROM player_registrations pr JOIN identities i ON i.player_id=pr.player_id
+    JOIN team_entries e ON e.organization_id=pr.organization_id AND e.id=pr.entry_id
+    JOIN players p ON p.organization_id=pr.organization_id AND p.id=pr.player_id
+    LEFT JOIN player_publications pub ON pub.organization_id=pr.organization_id AND pub.registration_id=pr.id
+    LEFT JOIN LATERAL (SELECT id,status,starts_on,ends_on FROM player_movements WHERE organization_id=pr.organization_id AND registration_id=pr.id
+      ORDER BY declared_at DESC,id DESC LIMIT 1) movement ON true
+    WHERE pr.organization_id=$1 AND e.category_id=$2 AND pr.merged_into_registration_id IS NULL
+    ORDER BY active_registration DESC,movement.starts_on DESC NULLS LAST,pr.created_at DESC,pr.id`, [organizationId, categoryId, goalIds]);
+  const byRegistration = new Map(rows.map(row => [row.id, row]));
+  const contributing = new Set(goalIds);
+  const display = new Map<string, ScorerRegistration>();
+  for (const row of rows) {
+    if (publicOnly && !row.public_name) continue;
+    if (row.active_registration && (!publicOnly || row.team_public) && !display.has(row.player_id)) display.set(row.player_id, row);
+  }
+  for (const row of rows) {
+    if (contributing.has(row.id) && (!publicOnly || row.public_name) && !display.has(row.player_id)) display.set(row.player_id, row);
+  }
+
+  const byPlayer = new Map<string, {scorer:TournamentScorer; teams:Map<string,number>}>();
+  let unlistedGoals = 0;
+  for (const player of players) {
+    const registration = byRegistration.get(player.registrationId);
+    if (!registration || !registration.public_name) unlistedGoals += player.goals;
+    if (!registration || (publicOnly && !registration.public_name)) continue;
+    const current = display.get(registration.player_id);
+    if (!current) continue;
+    let result = byPlayer.get(registration.player_id);
+    if (!result) {
+      result = {scorer:{registrationId:current.id,entryId:current.entry_id,name:current.name,publicName:false,goals:0,penalties:0,ownGoals:0,yellowCards:0,redCards:0,appearances:0,sourceRegistrationIds:[]},teams:new Map()};
+      byPlayer.set(registration.player_id, result);
+    }
+    const {scorer,teams} = result;
+    scorer.goals += player.goals;
+    scorer.penalties += player.penalties || 0;
+    scorer.ownGoals += player.ownGoals || 0;
+    scorer.yellowCards += player.yellowCards || 0;
+    scorer.redCards += player.redCards || 0;
+    scorer.appearances += player.appearances || 0;
+    if (player.goals > 0) {
+      scorer.publicName ||= registration.public_name;
+      scorer.sourceRegistrationIds.push(player.registrationId);
+      teams.set(player.entryId, (teams.get(player.entryId) || 0) + player.goals);
+    }
+  }
+  const scorers = [...byPlayer.values()].filter(({scorer}) => scorer.goals > 0).map(({scorer,teams}) => {
+    if (teams.size > 1 || !teams.has(scorer.entryId)) scorer.teamGoals = [...teams].map(([entryId,goals]) => ({entryId,goals})).sort((a,b)=>a.entryId.localeCompare(b.entryId));
+    scorer.sourceRegistrationIds = [...new Set([scorer.registrationId,...scorer.sourceRegistrationIds])];
+    return scorer;
+  }).sort((a,b)=>b.goals-a.goals || a.name.localeCompare(b.name));
+  return {scorers, unlistedGoals};
 }
 
 export async function withDocumentedTiebreaks(pool: DatabasePool, organizationId: string, projection: CategoryStatistics): Promise<CategoryStatistics> {

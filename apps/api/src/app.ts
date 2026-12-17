@@ -16,7 +16,7 @@ import type { Config } from './config.ts';
 import { approvedGoodFaithPdf } from './private-pdf.ts';
 import { approveMatchEventPlayers, includeQuickPlayers } from './quick-good-faith.ts';
 import { registerPrivateExports } from './private-exports.ts';
-import { categoryStatistics, playerStatNames, withDocumentedTiebreaks } from './statistics.ts';
+import { categoryStatistics, playerStatNames, tournamentScorers, withDocumentedTiebreaks } from './statistics.ts';
 import { activeSuspensionReasons, recordSuspensionService, registerDisciplineRoutes } from './discipline.ts';
 import { registerFlyerRoutes } from './flyers.ts';
 import { registerTournamentPaymentRoutes } from './tournament-payments.ts';
@@ -934,8 +934,8 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     if(!state?.rulesPublished||!state.preparedMatches)return {available:false};
     if(view==='valla')return {available:true,defense:state.defense};
     const players=async()=>{
-      const names=await playerStatNames(pool,organizationId,state.playerTotals.map(player=>player.registrationId));
-      return state.playerTotals.filter(player=>names.get(player.registrationId)?.publicName).map(player=>({...player,name:names.get(player.registrationId)!.name}));
+      const ranking=await tournamentScorers(pool,organizationId,category,state.playerTotals,true);
+      return ranking.scorers.map(({registrationId,entryId,name,goals,teamGoals})=>({registrationId,entryId,name,goals,teamGoals}));
     };
     if(view==='goleadores')return {available:true,players:await players()};
     const matches=state.matches.filter(match=>match.day_status==='published');
@@ -1872,8 +1872,8 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const state=await positionCompetitionState(db,organizationId,category,false,true,!summary);
     if(!state)return fail(404,'BLUEPRINT_NOT_FOUND','No se encontró el formato de esta Copa.');
     const stats=state.rulesPublished&&!summary?await categoryStatistics(pool,organizationId,category):null;
-    const names=stats?await playerStatNames(pool,organizationId,stats.players.map(player=>player.registrationId)):new Map();
-    return {competition:state.competition,results:state.results,matches:state.matches,preparedMatches:state.preparedMatches,rulesPublished:state.rulesPublished,players:stats?.players.map(player=>({...player,name:names.get(player.registrationId)?.name||'Jugador',publicName:names.get(player.registrationId)?.publicName||false}))||[],defense:stats?.defense||[],titleTie:state.titleTie,titleTiebreakResolution:state.titleTiebreakResolution,generalTableTiebreak:state.generalTableTiebreak,titleExtra:state.titleExtra};
+    const ranking=stats?await tournamentScorers(pool,organizationId,category,stats.players,false):null;
+    return {competition:state.competition,results:state.results,matches:state.matches,preparedMatches:state.preparedMatches,rulesPublished:state.rulesPublished,players:ranking?.scorers.map(({sourceRegistrationIds,...player})=>player)||[],defense:stats?.defense||[],titleTie:state.titleTie,titleTiebreakResolution:state.titleTiebreakResolution,generalTableTiebreak:state.generalTableTiebreak,titleExtra:state.titleExtra};
   }
   app.get('/api/v1/organizations/:id/categories/:categoryId/fixture/blueprint', async request => {
     const { id, categoryId } = request.params as { id: string; categoryId: string };
@@ -2620,8 +2620,12 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     await organizationAccess(request, organizationId, true);
     const projection = await categoryStatistics(pool, organizationId, category);
     if (!projection) return fail(404, 'CATEGORY_NOT_FOUND', 'No se encontró la categoría.');
-    const names = await playerStatNames(pool, organizationId, projection.players.map(player => player.registrationId));
-    return { ...await withDocumentedTiebreaks(pool,organizationId,projection), players: projection.players.map(player => ({ ...player, name: names.get(player.registrationId)?.name || 'Jugador', publicName: names.get(player.registrationId)?.publicName || false })) };
+    const [names,ranking] = await Promise.all([
+      playerStatNames(pool, organizationId, projection.players.map(player => player.registrationId)),
+      tournamentScorers(pool,organizationId,category,projection.players,false),
+    ]);
+    return { ...await withDocumentedTiebreaks(pool,organizationId,projection), players: projection.players.map(player => ({ ...player, name: names.get(player.registrationId)?.name || 'Jugador', publicName: names.get(player.registrationId)?.publicName || false })),
+      scorers:ranking.scorers.map(({sourceRegistrationIds,...player})=>player) };
   });
   app.post('/api/v1/organizations/:id/categories/:categoryId/statistics/rebuild', async (request) => {
     const { id, categoryId } = request.params as { id: string; categoryId: string };
@@ -2664,9 +2668,9 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
     const rawProjection = await categoryStatistics(pool, organizationId, category);
     const projection = rawProjection && await withDocumentedTiebreaks(pool,organizationId,rawProjection);
     if (!projection) return fail(404, 'CATEGORY_NOT_FOUND', 'No se encontró una categoría pública.');
-    const names = await playerStatNames(pool, organizationId, projection.players.map(player => player.registrationId));
+    const ranking = await tournamentScorers(pool, organizationId, category, projection.players,true);
     const entries = new Map(projection.entries.map(entry => [entry.id, entry.name]));
-    const visiblePlayers = projection.players.filter(player => names.get(player.registrationId)?.publicName).map(player => ({ name: names.get(player.registrationId)!.name, entryId:entries.has(player.entryId)?player.entryId:undefined, teamName: entries.get(player.entryId) || 'Equipo', goals: player.goals, penalties: player.penalties, yellowCards: player.yellowCards, redCards: player.redCards, appearances: player.appearances }));
+    const scorers = ranking.scorers.map(player => ({ name: player.name, entryId:entries.has(player.entryId)?player.entryId:undefined, teamName: entries.get(player.entryId) || 'Equipo', goals: player.goals, penalties: player.penalties, yellowCards: player.yellowCards, redCards: player.redCards, appearances: player.appearances, teamGoals:player.teamGoals }));
     const {rows:publicRoster}=await pool.query(`SELECT pr.id registration_id,e.id entry_id,p.given_names,p.family_names FROM player_registrations pr
       JOIN team_entries e ON e.organization_id=pr.organization_id AND e.id=pr.entry_id
       JOIN players p ON p.organization_id=pr.organization_id AND p.id=pr.player_id
@@ -2676,12 +2680,11 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       ORDER BY p.given_names,p.family_names,pr.id LIMIT 500`,[organizationId,category]);
     const playerStats=new Map(projection.players.map(player=>[player.registrationId,player]));
     const rosters=[...new Set(publicRoster.map(row=>row.entry_id as string))].map(entryId=>({entryId,players:publicRoster.filter(row=>row.entry_id===entryId).map(row=>{const stats=playerStats.get(row.registration_id);return {name:`${row.given_names} ${row.family_names}`,goals:stats?.goals||0,yellowCards:stats?.yellowCards||0,redCards:stats?.redCards||0};})}));
-    const unlistedGoals = projection.players.filter(player => !names.get(player.registrationId)?.publicName && player.goals > 0).reduce((total, player) => total + player.goals, 0);
     return { available: true, phaseMode: projection.phaseMode, officialMatches: projection.officialMatches,
       tables: projection.tables.map(table => ({ groupNo: table.groupNo, rows: table.groups.flatMap(group => group.teamIds.map(entryId => ({ entryId, position: group.position, unresolved: group.unresolved, teamName: entries.get(entryId) || 'Equipo', ...table.totals.find(row => row.teamId === entryId), teamId: undefined }))) })),
-      scorers: visiblePlayers.filter(player => player.goals > 0).sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name)),
+      scorers,
       defense:projection.defense.filter(row=>row.played>0).map(row=>({...row,teamName:entries.get(row.entryId)||'Equipo'})).sort((a,b)=>a.goalsAgainst-b.goalsAgainst||a.teamName.localeCompare(b.teamName,'es')),
-      rosters, unlistedGoals };
+      rosters, unlistedGoals:ranking.unlistedGoals };
   });
   app.get('/api/v1/public/organizations/:id/fixture', async (request) => {
     const organizationId = uuid((request.params as { id: string }).id);

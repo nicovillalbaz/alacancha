@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,PUBLIC_SCORER_LIMIT,type PublicFixtureDay,type PublicFixtureMatchDetail,type PublicFixtureMatchSummary,type PublicPortalTournament} from './public-reads.ts';
 import './public-tournament.css';
-import {placesQualify,publicTeamRecord,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicStandingTotals,type PublicTeamListItem} from './public-display.ts';
+import {placesQualify,publicTeamRecord,publicTeamScorers,type PublicScorer,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicStandingTotals,type PublicTeamListItem} from './public-display.ts';
 
 const BracketView=defineAsyncComponent(()=>import('./BracketView.vue'));
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
@@ -26,7 +26,7 @@ type FanMatch=PublicFixtureMatchSummary;
 type FanDay=PublicFixtureDay;
 type FanTeam={id:string;entry_id:string;name:string;color:string;has_shield:boolean;category_id:string};
 type FanBracket={phase_id:string;category_id:string;repechage?:boolean;slots:Array<{stage:number;slot:number;home:string;away:string;twoLegs?:boolean;homeScore?:number|null;awayScore?:number|null;scoreLabel?:string|null;winnerSide?:'home'|'away'|null;resolution?:'aggregate'|'match_points_penalties'|'match_points_third';matchId?:string|null;matchIds?:{first:string|null;second:string|null;third:string|null};legs?:Array<{label:string;home:number;away:number;matchId?:string|null}>;shootout?:{home:number;away:number}|null}>};
-type FanStats={available:boolean;phaseMode?:string|null;tables?:Array<{groupNo:number|null;rows:Array<PublicStandingTotals&{position:number;unresolved:boolean;entryId:string;teamName:string}>}>;scorers?:Array<{name:string;entryId?:string;teamName:string;goals:number}>;defense?:Array<{entryId:string;teamName:string;played:number;goalsFor:number;goalsAgainst:number}>;rosters?:Array<{entryId:string;players:Array<{name:string;goals:number;yellowCards:number;redCards:number}>}>};
+type FanStats={available:boolean;phaseMode?:string|null;tables?:Array<{groupNo:number|null;rows:Array<PublicStandingTotals&{position:number;unresolved:boolean;entryId:string;teamName:string}>}>;scorers?:Array<PublicScorer&{teamName:string}>;defense?:Array<{entryId:string;teamName:string;played:number;goalsFor:number;goalsAgainst:number}>;rosters?:Array<{entryId:string;players:Array<{name:string;goals:number;yellowCards:number;redCards:number}>}>};
 type CatalogItem={id:string;name:string;organization_id:string;organization_name:string};
 type FanTournament=PublicPortalTournament;
 const props=defineProps<{catalog:CatalogItem[];organization:{id:string;name:string;logo_id?:string|null}|null;selectedTournamentId:string;tournaments:FanTournament[];fixture:FanDay[];announcedFixtures:Record<string,AnnouncedFixture>;teams:FanTeam[];resultsRevision:number;loading:boolean;error:string}>();
@@ -206,7 +206,7 @@ const teamsById=computed(()=>new Map(categoryTeams.value.map(item=>[item.id,item
 function team(id:string){return teamsById.value.get(id);}
 const teamsByEntry=computed(()=>new Map(categoryTeams.value.map(item=>[item.entry_id,item])));
 function teamMention(entryId:string|undefined){return entryId?teamsByEntry.value.get(entryId):undefined;}
-const teamTopScorers=computed(()=>(stats.value?.scorers||[]).filter(row=>row.entryId===selectedTeam.value?.entry_id).slice(0,3));
+const teamTopScorers=computed(()=>publicTeamScorers(stats.value?.scorers||[],selectedTeam.value?.entry_id));
 const teamStanding=computed(()=>{
   const entryId=selectedTeam.value?.entry_id;
   if(!entryId)return;

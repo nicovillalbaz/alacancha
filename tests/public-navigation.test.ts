@@ -10,7 +10,14 @@ import {invalidatePanelMutation} from '../apps/web/src/panel-mutations.ts';
 import {organizerReads} from '../apps/web/src/view-reads.ts';
 import {resolveAnnouncedPair} from '../apps/web/src/announced-fixture.ts';
 import {primePublicReads,publicApi} from '../apps/web/src/public-start.ts';
-import {matchSectionForDate,placesQualify,publicTeamRecord,type PublicMatchSection} from '../apps/web/src/public-display.ts';
+import {matchSectionForDate,placesQualify,publicTeamRecord,publicTeamScorers,type PublicMatchSection} from '../apps/web/src/public-display.ts';
+
+test('los goles de un jugador transferido se atribuyen al equipo donde los convirtió',()=>{
+  const scorers=[{name:'Jugador transferido',entryId:'destino',goals:9,teamGoals:[{entryId:'origen',goals:7},{entryId:'destino',goals:2}]},
+    {name:'Jugador local',entryId:'destino',goals:4}];
+  assert.deepEqual(publicTeamScorers(scorers,'origen'),[{name:'Jugador transferido',goals:7}]);
+  assert.deepEqual(publicTeamScorers(scorers,'destino'),[{name:'Jugador local',goals:4},{name:'Jugador transferido',goals:2}]);
+});
 
 test('Partidos abre en la fecha vigente sin tocar el orden de las jornadas',()=>{
   const section=(key:number, dates:Array<string|null>):PublicMatchSection=>({

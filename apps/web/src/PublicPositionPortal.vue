@@ -15,7 +15,7 @@ import {recordFanView} from './public-visits.ts';
 import {lazyScreen} from './lazy-screen.ts';
 import {createPublicReads,mergeLiveScore,PUBLIC_SCORER_LIMIT,publicPositionView,type PublicFixtureMatchDetail,type PublicMatchResult,type PublicPositionView} from './public-reads.ts';
 import './public-tournament.css';
-import {placesQualify,publicTeamRecord,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
+import {placesQualify,publicTeamRecord,publicTeamScorers,type PublicScorer,type PublicDisplayTeam,type PublicMatchListItem,type PublicMatchSection,type PublicStandingRow,type PublicTeamListItem} from './public-display.ts';
 
 const PublicMatchDetails=lazyScreen(()=>import('./PublicMatchDetails.vue'));
 const PublicTeamRoster=lazyScreen(()=>import('./PublicTeamRoster.vue'));
@@ -27,7 +27,7 @@ type Team={entry_id:string;team_id:string;team_name:string;color:string|null;has
 type Game={code:string;stage:'groups'|'quarterfinal'|'quadrangular';sporting_round:string;jornada_no:number|null;planned_date:string|null;home_ref:string;away_ref:string};
 export type PublicDraw={tournament_id:string;tournament_name:string;public_slug:string|null;has_emblem:boolean;timezone?:string;category_id:string;category_name:string;revision:number;snapshot:{blueprint:{name:string;opening_first_date:string;opening_second_date:string};slots:Slot[];teams?:Team[];games:Game[]}};
 export type PublicDrawLink=Omit<PublicDraw,'snapshot'>;
-type Competition={available:boolean;competition?:PositionCompetition;results?:PositionResult[];matches?:Array<{code:string;match_id:string}>;liveScores?:PublicLiveScore[];players?:Array<{registrationId:string;entryId:string;goals:number;name:string}>;defense?:Array<{entryId:string;played:number;goalsAgainst:number}>;titleExtra?:{decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null};
+type Competition={available:boolean;competition?:PositionCompetition;results?:PositionResult[];matches?:Array<{code:string;match_id:string}>;liveScores?:PublicLiveScore[];players?:Array<PublicScorer&{registrationId:string;entryId:string}>;defense?:Array<{entryId:string;played:number;goalsAgainst:number}>;titleExtra?:{decision:'no_extra'|'extra';matchId:string|null;homeEntryId:string|null;awayEntryId:string|null;date:string|null;score:{home:number;away:number;homePenalties:number;awayPenalties:number}|null;winnerEntryId:string|null}|null};
 export type PublicPositionStart={categoryId:string;drawRevision:number;resultsRevision:number;section:{view:PublicPositionView;data:Competition}};
 type FixtureDay={matches:PublicFixtureMatchDetail[]};
 const readPublic = createPublicReads();
@@ -144,9 +144,7 @@ const scorers=computed(()=>(competition.value?.players||[]).filter(player=>playe
   .sort((a,b)=>b.goals-a.goals||a.name.localeCompare(b.name)).slice(0,PUBLIC_SCORER_LIMIT));
 const defense=computed(()=>[...(competition.value?.defense||[])].filter(team=>team.played>0).sort((a,b)=>a.goalsAgainst-b.goalsAgainst||b.played-a.played));
 function refName(code:string){const assigned=slots.value.get(code)?.team_name;if(assigned)return assigned;if(/^[1-4][AB]$/.test(code))return `${code[0]}.º Grupo ${code[1]}`;if(/^S[1-4]$/.test(code))return `${code[1]}.º entre ganadores`;return code;}
-const teamTopScorers=computed(()=>(sections.value.goleadores?.data.players||[])
-  .filter(player=>player.entryId===selectedTeam.value?.entry_id&&player.goals>0)
-  .sort((a,b)=>b.goals-a.goals||a.name.localeCompare(b.name)).slice(0,3));
+const teamTopScorers=computed(()=>publicTeamScorers(sections.value.goleadores?.data.players||[],selectedTeam.value?.entry_id));
 const teamStanding=computed(()=>{
   const competition=sections.value.clasificacion?.data.competition;
   const id=selectedTeam.value?.entry_id;

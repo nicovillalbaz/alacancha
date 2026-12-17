@@ -1625,6 +1625,46 @@ test('T04/T05: una jornada de Copa con fecha prevista se publica y abre el acta 
   assert.ok(!mergedGoodFaith.some((player:any)=>player.id===registrationId));
   const originalEvent=(await pool.query("SELECT registration_id FROM match_record_events WHERE organization_id=$1 AND match_id=$2 AND registration_id=$3 AND kind='goal'",[ids.a,match.id,registrationId])).rows[0];
   assert.equal(originalEvent?.registration_id,registrationId);
+
+  const destination=started.json().away.entryId;
+  const reused=await request(adminA,'POST',`${root}/entries/${destination}/players/reuse`,{playerId:canonicalPlayerId,shirtNumber:18,registrationNumber:null,origin:{kind:'unknown'},reason:'Cambio de equipo sintético'});
+  assert.equal(reused.statusCode,201,reused.body);
+  const nextRegistration=reused.json().id;
+  const nextDay=days.find((day:any)=>day.ordinal>firstDay.ordinal&&day.matches.some((fixture:any)=>[fixture.home_entry_id,fixture.away_entry_id].includes(destination)));
+  assert.ok(nextDay);
+  const nextFixture=nextDay.matches.find((fixture:any)=>[fixture.home_entry_id,fixture.away_entry_id].includes(destination));
+  const nextPreview=await request(adminA,'GET',`${root}/matchdays/${nextDay.id}/preview`);
+  assert.equal((await request(adminA,'POST',`${root}/matchdays/${nextDay.id}/publish`,{expectedRevision:nextPreview.json().revision,reason:'Jornada sintética posterior'})).statusCode,201);
+  const nextPath=`${root}/matches/${nextFixture.id}`;
+  assert.equal((await request(adminA,'POST',`${nextPath}/record/start`,{})).statusCode,201);
+  for(let i=0;i<2;i++)assert.equal((await request(adminA,'POST',`${nextPath}/events`,{clientEventId:randomUUID(),kind:'goal',teamEntryId:destination,registrationId:nextRegistration,period:'PT',minute:null})).statusCode,201);
+  assert.equal((await request(adminA,'POST',`${nextPath}/acta/submit`,{reason:'Acta sintética del nuevo equipo'})).statusCode,201);
+  assert.equal((await request(adminA,'POST',`${nextPath}/acta/approve`,{reason:'Resultado oficial sintético',overrideSignoffs:true})).statusCode,201);
+  const movement=await request(adminA,'POST',`${root}/entries/${destination}/players/${nextRegistration}/movements`,{kind:'transfer',startsOn:nextFixture.match_date,endsOn:null,reason:'Pase sintético confirmado'});
+  assert.equal(movement.statusCode,201,movement.body);
+  assert.equal((await request(adminA,'POST',`${root}/entries/${destination}/players/${nextRegistration}/movements/${movement.json().id}/review`,{decision:'approved',reason:'Pase verificado'})).statusCode,200);
+  assert.equal((await request(adminA,'POST',`${root}/entries/${teamEntryId}/players/${canonicalId}/remove`,{reason:'Cambio de equipo confirmado'})).statusCode,200);
+  const teamGoals=[{entryId:teamEntryId,goals:1},{entryId:destination,goals:2}].sort((a,b)=>a.entryId.localeCompare(b.entryId));
+  const transferScorers=(await app.inject(`${publicDraws}/${categoryId}/competition?vista=goleadores`)).json().players;
+  assert.deepEqual(transferScorers.filter((row:any)=>row.name==='Lucía Benítez'),[{registrationId:nextRegistration,entryId:destination,name:'Lucía Benítez',goals:3,teamGoals}]);
+  const publicStatisticsAfterTransfer=(await app.inject(`/api/v1/public/organizations/${ids.a}/categories/${categoryId}/statistics`)).json();
+  const publicScorer=publicStatisticsAfterTransfer.scorers.filter((row:any)=>row.name==='Lucía Benítez');
+  assert.equal(publicScorer.length,1);assert.equal(publicScorer[0].goals,3);assert.equal(publicScorer[0].entryId,destination);assert.deepEqual(publicScorer[0].teamGoals,teamGoals);
+  const privateRanking=(await request(adminA,'GET',`${root}/categories/${categoryId}/fixture/blueprint/competition`)).json().players;
+  assert.equal(privateRanking.filter((row:any)=>row.name==='Lucía Benítez').length,1);
+  assert.equal(privateRanking.find((row:any)=>row.registrationId===nextRegistration)?.goals,3);
+  const privateStatistics=(await request(adminA,'GET',`${root}/categories/${categoryId}/statistics`)).json();
+  assert.equal(privateStatistics.scorers.find((row:any)=>row.registrationId===nextRegistration)?.goals,3);
+  assert.equal((await app.inject(rosterPath)).json().some((row:any)=>row.name==='Lucía Benítez'),false);
+  const destinationRoster=(await app.inject(`${publicDraws}/${categoryId}/teams/${destination}/players`)).json();
+  assert.equal(destinationRoster.find((row:any)=>row.name==='Lucía Benítez')?.goals,2);
+  assert.ok((await app.inject(publicDetailPath)).json()[0].matches[0].result.events.some((row:any)=>row.name==='Lucía Benítez'&&row.side==='home'&&row.kind==='goal'));
+  const source=await loadFlyerSource(pool,ids.a,'scorers',categoryId,'square',1,null);
+  assert.equal(source.lines.find(line=>line.left==='Lucía Benítez')?.right,'3');
+  assert.equal((await request(adminA,'POST',`${root}/registrations/${canonicalId}/publication`,{visible:false,reason:'Reserva histórica de prueba'})).statusCode,200);
+  const filtered=(await app.inject(`${publicDraws}/${categoryId}/competition?vista=goleadores`)).json().players;
+  assert.equal(filtered.find((row:any)=>row.registrationId===nextRegistration)?.goals,2);
+  assert.equal((await request(adminA,'POST',`${root}/registrations/${canonicalId}/publication`,{visible:true,reason:'Restauración de la prueba'})).statusCode,200);
 });
 
 test('T04: orden manual de grupos y general avanza solo con actas vigentes y permiso propio',async()=>{

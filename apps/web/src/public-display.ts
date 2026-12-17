@@ -50,6 +50,15 @@ export type PublicStandingTotals = Pick<StandingTotals,
 
 export type PublicTeamTotals = Omit<PublicStandingTotals, 'points'> & { points?: number };
 
+export type PublicScorer = { name:string; entryId?:string; goals:number; teamGoals?:Array<{entryId:string;goals:number}> };
+
+export function publicTeamScorers(scorers:PublicScorer[], entryId:string|undefined) {
+  if (!entryId) return [];
+  return scorers.map(scorer=>({name:scorer.name,
+    goals:scorer.teamGoals?scorer.teamGoals.find(team=>team.entryId===entryId)?.goals??0:scorer.entryId===entryId?scorer.goals:0,
+  })).filter(scorer=>scorer.goals>0).sort((a,b)=>b.goals-a.goals||a.name.localeCompare(b.name)).slice(0,3);
+}
+
 export function publicTeamRecord(teamId:string, matches:Iterable<{
   homeId:string|null; awayId:string|null; homeGoals:number; awayGoals:number;
 }>):PublicTeamTotals {
