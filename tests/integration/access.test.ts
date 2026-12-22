@@ -1263,9 +1263,6 @@ test('T04/T08: el sorteo completo se publica por versión y queda visible sin se
   const sameQuarter=afterQuarterPairs.matches.find((game:{code:string})=>game.code==='MM1').match_id;
   const {rows:[shifted]}=await pool.query('SELECT match_date::text date,schedule_revision FROM draft_matches WHERE organization_id=$1 AND id=$2',[ids.a,sameQuarter]);
   assert.deepEqual(shifted,{date:'2026-12-14',schedule_revision:1});
-  const nextDates=await request(adminA,'PATCH',stageDatesPath,{...dates,expectedRevision:stageUpdate.json().revision,dates:[{ordinal:13,date:'2026-12-17'}]});
-  assert.equal(nextDates.statusCode,200,nextDates.body);
-  assert.equal((await request(adminA,'POST',`${base}/publish-draw`,{expectedRevision:nextDates.json().revision})).statusCode,200);
   await createSyntheticActa('MM1',0,1);
   await createSyntheticActa('MM2',1,0);
   await createSyntheticActa('MM3',0,0,4,3);
@@ -1276,7 +1273,37 @@ test('T04/T08: el sorteo completo se publica por versión y queda visible sin se
   assert.deepEqual(afterQuarterfinals.competition.participants.Q1,{homeEntryId:entrySlot.get('A2'),awayEntryId:entrySlot.get('B4')});
   assert.equal(afterQuarterfinals.preparedMatches,35);
   assert.equal(afterQuarterfinals.defense.find((row:{entryId:string})=>row.entryId===entrySlot.get('A2')).played,6);
-  for(const game of fcfsPositionPlan.games.filter(game=>game.stage==='quadrangular'))await createSyntheticActa(game.code,0,0);
+  assert.equal((await request(adminA,'POST',`${base}/sync`,{})).json().created,0);
+  const pendingFinals=afterQuarterfinals.matches.filter((game:{code:string})=>['Q3','Q4'].includes(game.code));
+  assert.equal(pendingFinals.length,2);
+  assert.equal(new Set(pendingFinals.map((game:{matchday_id:string})=>game.matchday_id)).size,1);
+  const pendingDay=pendingFinals[0].matchday_id;
+  const pendingPreview=await request(adminA,'GET',`/organizations/${ids.a}/matchdays/${pendingDay}/preview`);
+  assert.equal(pendingPreview.json().ordinal,13);
+  assert.deepEqual(pendingPreview.json().snapshot.map((game:{match_date:string})=>game.match_date),['','']);
+  assert.deepEqual(pendingPreview.json().missing,[]);
+  const pendingPublish={expectedRevision:pendingPreview.json().revision,reason:'Jornada final sin fecha de prueba'};
+  assert.equal((await request(adminB,'POST',`/organizations/${ids.a}/matchdays/${pendingDay}/publish`,pendingPublish)).statusCode,403);
+  const publishedFinal=await request(adminA,'POST',`/organizations/${ids.a}/matchdays/${pendingDay}/publish`,pendingPublish);
+  assert.equal(publishedFinal.statusCode,201,publishedFinal.body);
+  const liveFinalId=pendingFinals.find((game:{code:string})=>game.code==='Q3').match_id;
+  const liveFinalPath=`/organizations/${ids.a}/matches/${liveFinalId}`;
+  assert.equal((await request(adminB,'POST',`${liveFinalPath}/record/start`,{live:true})).statusCode,403);
+  const liveFinal=await request(adminA,'POST',`${liveFinalPath}/record/start`,{live:true});
+  assert.equal(liveFinal.statusCode,201,liveFinal.body);
+  assert.equal(liveFinal.json().live,true);
+  const goal=await request(adminA,'POST',`${liveFinalPath}/events`,{clientEventId:randomUUID(),kind:'goal',teamEntryId:liveFinal.json().home.entryId,registrationId:null,period:'PT',minute:4});
+  assert.equal(goal.statusCode,201,goal.body);
+  const livePublic=`/api/v1/public/organizations/${ids.a}/fixture?partido=${liveFinalId}`;
+  const liveResult=(await app.inject(livePublic)).json()[0].matches[0].result;
+  assert.equal(liveResult.status,'live');
+  assert.deepEqual(liveResult.score,{home:1,away:0});
+  const undone=await request(adminA,'POST',`${liveFinalPath}/events/${goal.json().events[0].id}/void`,{clientEventId:randomUUID(),reason:'Anulación de prueba'});
+  assert.equal(undone.statusCode,201,undone.body);
+  const closed=await request(adminA,'POST',`${liveFinalPath}/acta/finalize-live`,{expectedRevision:undone.json().revision,reason:'Cierre de final sintética'});
+  assert.equal(closed.statusCode,201,closed.body);
+  assert.equal((await app.inject(livePublic)).json()[0].matches[0].result.status,'official');
+  for(const game of fcfsPositionPlan.games.filter(game=>game.stage==='quadrangular'&&game.code!=='Q3'))await createSyntheticActa(game.code,0,0);
   const finalState=(await request(adminA,'GET',`${base}/competition`)).json();
   assert.equal(finalState.competition.official.quadrangular,6);
   assert.equal(finalState.titleTie.length,4);
@@ -1307,7 +1334,7 @@ test('T04/T08: el sorteo completo se publica por versión y queda visible sin se
   for(const day of stageDays){
     const preview=await request(adminA,'GET',`/organizations/${ids.a}/matchdays/${day.id}/preview`);
     assert.deepEqual(preview.json().missing,[]);
-    assert.equal((await request(adminA,'POST',`/organizations/${ids.a}/matchdays/${day.id}/publish`,{expectedRevision:preview.json().revision,reason:'Publicación de etapa sintética'})).statusCode,201);
+    assert.equal((await request(adminA,'POST',`/organizations/${ids.a}/matchdays/${day.id}/publish`,{expectedRevision:preview.json().revision,reason:'Publicación de etapa sintética'})).statusCode,day.id===pendingDay?200:201);
   }
   const quarters=await loadFlyerSource(pool,ids.a,'bracket',categoryId,'square',1,null);
   const finals=await loadFlyerSource(pool,ids.a,'final',categoryId,'square',1,null);

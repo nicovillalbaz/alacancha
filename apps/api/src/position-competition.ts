@@ -100,7 +100,9 @@ export async function positionCompetitionState(db:Queryable, organizationId:stri
 
 /** Idempotent: each plan game has at most one match. A correction never rewrites a started or published opponent silently. */
 export async function syncPositionMatches(client:PoolClient,organizationId:string,categoryId:string,actorId:string){
-  const state=await positionCompetitionState(client,organizationId,categoryId);
+  // Serializar la progresión si se aprueban dos actas de la misma etapa a la vez.
+  await client.query('SELECT id FROM fixture_position_blueprints WHERE organization_id=$1 AND category_id=$2 FOR UPDATE',[organizationId,categoryId]);
+  const state=await positionCompetitionState(client,organizationId,categoryId,false,true,false);
   if(!state)return {created:0,updated:0,blocked:'blueprint'};
   if(!state.rulesPublished)return {created:0,updated:0,blocked:'rules'};
   if(state.competition.blocked==='draw')return {created:0,updated:0,blocked:'draw'};
@@ -126,7 +128,6 @@ export async function syncPositionMatches(client:PoolClient,organizationId:strin
       }
       continue;
     }
-    if(!game.planned_date)continue;
     if(!days.has(game.jornada_no)){
       const dayId=randomUUID();
       const {rows:[inserted]}=await client.query(`INSERT INTO matchdays(id,organization_id,edition_id,ordinal,created_by) VALUES($1,$2,$3,$4,$5)

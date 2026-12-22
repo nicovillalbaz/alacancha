@@ -2303,15 +2303,19 @@ export async function buildApp(config: Config, suppliedPool?: DatabasePool) {
       if(actual.every(match=>expected.has(`${match.home_entry_id}:${match.away_entry_id}`))&&expected.size===actual.length)
         for(const match of actual)if(!match.match_time&&!match.venue_id&&(!match.match_date||match.match_date===round.date))undatedIds.add(match.id);
     }
-    if(snapshot.some(match=>match.position_match&&!match.match_date))missing.push('Indicá la fecha de todos los cruces del plan por posiciones.');
     if(snapshot.some(match=>!match.position_match&&!undatedIds.has(match.id)&&(!match.match_date||!match.match_time||!match.venue_id)))missing.push('Programá día, hora y sede de todos los partidos antes de publicar.');
-    const { rows } = await client.query(`SELECT m.id,c.status category_status,ed.status edition_status,t.status tournament_status,h.status home_status,a.status away_status,h.public_visible home_public,a.public_visible away_public
+    const { rows } = await client.query(`SELECT m.id,c.status category_status,ed.status edition_status,t.status tournament_status,h.status home_status,a.status away_status,h.public_visible home_public,a.public_visible away_public,
+      (b.id IS NOT NULL AND g.stage IN ('quarterfinal','quadrangular') AND g.jornada_no=$3 AND g.planned_date IS NULL) pending_position_date
       FROM draft_matches m JOIN categories c ON c.organization_id=m.organization_id AND c.id=m.category_id
       JOIN editions ed ON ed.organization_id=c.organization_id AND ed.id=c.edition_id
       JOIN tournaments t ON t.organization_id=ed.organization_id AND t.id=ed.tournament_id
       JOIN team_entries h ON h.organization_id=m.organization_id AND h.id=m.home_entry_id
       JOIN team_entries a ON a.organization_id=m.organization_id AND a.id=m.away_entry_id
-      WHERE m.organization_id=$1 AND m.matchday_id=$2 AND m.archived_at IS NULL`, [organizationId, matchdayId]);
+      LEFT JOIN fixture_position_games g ON g.organization_id=m.organization_id AND g.id=m.position_game_id
+      LEFT JOIN fixture_position_blueprints b ON b.organization_id=g.organization_id AND b.id=g.blueprint_id AND b.category_id=m.category_id
+      WHERE m.organization_id=$1 AND m.matchday_id=$2 AND m.archived_at IS NULL`, [organizationId, matchdayId, day.ordinal]);
+    const pendingPositionIds=new Set(rows.filter(match=>match.pending_position_date).map(match=>match.id));
+    if(snapshot.some(match=>match.position_match&&!match.match_date&&!pendingPositionIds.has(match.id)))missing.push('Indicá la fecha de todos los cruces del plan por posiciones.');
     for (const match of rows) if (match.category_status !== 'published' || match.edition_status !== 'published' || match.tournament_status !== 'published' || match.home_status !== 'active' || match.away_status !== 'active' || !match.home_public || !match.away_public) missing.push('Publicá la categoría y obtené autorización pública de ambos equipos para cada partido.');
     return { snapshot, missing: [...new Set(missing)] };
   }
